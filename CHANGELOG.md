@@ -10,6 +10,10 @@ for what each part means.
 
 ## [Unreleased]
 
+### Removed
+
+- #110: The runtime API artifact for the `macosX64` target, which Kotlin 2.5 no longer compiles.
+
 ## [2.4.21-0.1.3]
 
 ## [2.4.20-0.1.3]
