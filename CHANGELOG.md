@@ -25,6 +25,11 @@ for what each part means.
 
 - #110: The runtime API artifact for the `macosX64` target, which Kotlin 2.5 no longer compiles.
 
+### Internal
+
+- #110: Internal refactoring of the compiler plugin (migration off a deprecated compiler API); no
+  behavioral change.
+
 ## [2.4.21-0.1.3]
 
 ## [2.4.20-0.1.3]
