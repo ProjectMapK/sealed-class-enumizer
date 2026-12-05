@@ -18,25 +18,19 @@ class ProbeGateTest : DiagTestBase() {
         assertDiagnosticAt(output, "CcSi.kt", 13, DiagFragments.LANG_CONFLICTING_DECLARATIONS)
     }
 
-    // docs/test/ケース04-診断.md DIA-67: @Enumize の import 別名・typealias 表記は述語
-    // （エイリアス展開前に確定）に載らず生成が走らないため ENUMIZE_ALIASED_ANNOTATION。
-    // FQN 表記のみ生成へ到達する
+    // docs/test/ケース04-診断.md DIA-67: @Enumize の typealias 表記は述語（typealias 展開前に確定）に
+    // 載らず生成が走らないため ENUMIZE_ALIASED_ANNOTATION。FQN / import 別名表記は生成へ到達する
     @Test
     fun annotationNotationBehaviorIsPinned() {
         val dir = prepare("probe-annotation-alias")
         val aliased = TestKitHarness.buildAndFail(dir, "compileKotlin")
-        assertDiagnosticAt(aliased.output, "AaImport.kt", 7, DiagFragments.ALIASED_ANNOTATION)
         assertDiagnosticAt(aliased.output, "AaTypealias.kt", 5, DiagFragments.ALIASED_ANNOTATION)
-        TestKitHarness.deleteFile(
-            dir,
-            "src/main/kotlin/io/github/projectmapk/probe/alias/AaImport.kt",
-        )
         TestKitHarness.deleteFile(
             dir,
             "src/main/kotlin/io/github/projectmapk/probe/alias/AaTypealias.kt",
         )
         val out = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(listOf("FQ=F1"), out)
+        assertEquals(listOf("FQ=F1", "IM=I1"), out)
     }
 
     // docs/test/ケース04-診断.md DIA-68: 多段 private 壁（private トップレベルクラス内のネスト kind）

@@ -63,9 +63,9 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
     // 本判定は SUPER_TYPES 中にも呼ばれ、その時点のソース宣言には型未解決のアノテーション
     // （述語登録済みのアノテーションと組み込みの compiler-required 以外の任意の
     // ユーザーアノテーション）が付きうる。標準の hasAnnotation は未解決参照の coneType 取得で
-    // ICE になるため使えない。読み飛ばしが安全なのは、ソース由来の直接名 / FQN 表記の @Enumize は
+    // ICE になるため使えない。読み飛ばしが安全なのは、ソース由来の @Enumize は typealias 表記を除き
     // COMPILER_REQUIRED_ANNOTATIONS で解決済み（述語登録の効果）であるため。
-    // typealias / import 別名表記の @Enumize は述語索引（エイリアス展開前）に載らず、生成フェーズでは
+    // typealias 表記の @Enumize は述語索引（typealias 展開前）に載らず、生成フェーズでは
     // 未解決のため基底と認識されない（＝生成なし）。CHECKERS では解決済みとなり本照合が真になるため、
     // その差分を ENUMIZE_ALIASED_ANNOTATION がエラーとして検出する（docs/コンパイラプラグイン設計01.md §7.2）
     fun hasResolvedEnumizeAnnotation(symbol: FirRegularClassSymbol): Boolean =

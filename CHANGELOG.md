@@ -10,6 +10,11 @@ for what each part means.
 
 ## [Unreleased]
 
+### Added
+
+- #110: `@Enumize` can be applied through an import alias. `ENUMIZE_ALIASED_ANNOTATION` is now
+  reported only for typealiases.
+
 ### Deprecated
 
 - #110: The runtime API artifacts for the `androidNative*` (Arm32 / Arm64 / X64 / X86) targets,
