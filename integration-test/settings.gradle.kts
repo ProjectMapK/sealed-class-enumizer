@@ -16,7 +16,7 @@ pluginManagement {
 plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }
 
 // repositoriesMode は親ビルドと同じく既定（PREFER_PROJECT）とする。KGP の JS / Wasm ツールチェーン
-// （Node.js / Yarn / Binaryen 配布物）はプロジェクトレベルの ivy リポジトリを動的に追加するため、
+// （Node.js / Yarn / Binaryen / Wasmtime 配布物）はプロジェクトレベルの ivy リポジトリを動的に追加するため、
 // PREFER_SETTINGS では org.nodejs:node 等が解決できず mpp-* の JS / Wasm ターゲットがビルド不能になる
 @Suppress("UnstableApiUsage")
 dependencyResolutionManagement {
