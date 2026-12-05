@@ -10,6 +10,12 @@ for what each part means.
 
 ## [Unreleased]
 
+### Deprecated
+
+- #110: The runtime API artifacts for the `androidNative*` (Arm32 / Arm64 / X64 / X86) targets,
+  following their deprecation in Kotlin 2.5. They will be removed once Kotlin stops compiling
+  them.
+
 ### Removed
 
 - #110: The runtime API artifact for the `macosX64` target, which Kotlin 2.5 no longer compiles.

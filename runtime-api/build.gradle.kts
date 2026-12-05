@@ -35,11 +35,13 @@ kotlin {
     iosSimulatorArm64()
     iosX64()
     // Android NDK 向けの native ターゲット。Android/JVM（androidTarget）とは別物であり、
-    // そちらは jvm variant が受ける（KGP の platform.type 互換規則）
-    androidNativeArm32()
-    androidNativeArm64()
-    androidNativeX64()
-    androidNativeX86()
+    // そちらは jvm variant が受ける（KGP の platform.type 互換規則）。
+    // KGP 2.5 で非推奨化されたが代替ターゲットは無く、コンパイルできる間は klib の公開を維持するため
+    // 宣言を残す。非推奨が ERROR へ上がる版へ移行する時に宣言をやめる
+    @Suppress("DEPRECATION") androidNativeArm32()
+    @Suppress("DEPRECATION") androidNativeArm64()
+    @Suppress("DEPRECATION") androidNativeX64()
+    @Suppress("DEPRECATION") androidNativeX86()
     mingwX64()
 }
 
