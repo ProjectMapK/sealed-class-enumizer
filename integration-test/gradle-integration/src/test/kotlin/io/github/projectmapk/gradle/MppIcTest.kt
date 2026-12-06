@@ -13,7 +13,9 @@ import org.junit.jupiter.api.Test
 // MPP（klib を含む）のビルド動態（docs/test/ケース06-ビルド動態.md BLD-42〜44・
 // docs/test/ケース05-境界横断.md XMP-31）。
 // KGP は MPP のコンパイルを既定で非 incremental にする（KT-62686）ため、commonMain の編集ラウンドには
-// 常に階層の全ファイルが入り、基底不在ラウンドは発生しない
+// 常に階層の全ファイルが入り、基底不在ラウンドは発生しない。この既定が変わると klib の IC は sealed の
+// 継承者の変化を拾わず、成果物が clean と一致しなくなるため BLD-42 が検出する
+// （docs/コンパイラプラグイン設計00.md §5.4）
 class MppIcTest {
     private val tasks =
         arrayOf(
