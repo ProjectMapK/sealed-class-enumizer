@@ -10,6 +10,26 @@ for what each part means.
 
 ## [Unreleased]
 
+### Added
+
+- #110: `@Enumize` can be applied through an import alias. `ENUMIZE_ALIASED_ANNOTATION` is now
+  reported only for typealiases.
+
+### Deprecated
+
+- #110: The runtime API artifacts for the `androidNative*` (Arm32 / Arm64 / X64 / X86) targets,
+  following their deprecation in Kotlin 2.5. They will be removed once Kotlin stops compiling
+  them.
+
+### Removed
+
+- #110: The runtime API artifact for the `macosX64` target, which Kotlin 2.5 no longer compiles.
+
+### Internal
+
+- #110: Internal refactoring of the compiler plugin (migration off a deprecated compiler API); no
+  behavioral change.
+
 ## [2.4.21-0.1.3]
 
 ## [2.4.20-0.1.3]

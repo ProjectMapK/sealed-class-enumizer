@@ -1,5 +1,5 @@
 [versions]
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 autoservice = "0.1.5"
 ktfmt = "0.29.0"
 mavenPublish = "0.37.0"
@@ -9,7 +9,7 @@ dokka = "2.3.0"
 # 以下は単一情報源から導出される版であり、手で選ばない。
 # maven は maven-plugin がコンパイル時に参照する Maven API の版で、kotlin-maven-plugin の親 POM の
 # <maven.version> が正（ルートの syncMavenVersion が書き戻し、checkMavenVersion が乖離を検出する）
-maven = "3.9.12"
+maven = "3.9.16"
 
 [libraries]
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }

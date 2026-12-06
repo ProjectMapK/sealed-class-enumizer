@@ -323,7 +323,7 @@ Label uniqueness within a hierarchy is enforced at compile time.
 | Version format | `<KotlinVersion>-<pluginVersion>` |
 | Build environment | Gradle 9+ or Maven 3.9+ / JDK 17+ |
 | runtime-api (JVM) | Java 8+ bytecode |
-| runtime-api targets | `jvm`, `js`, `wasmJs`, `wasmWasi`, `linuxX64`, `linuxArm64`, `mingwX64`, `macosX64`, `macosArm64`, `iosArm64`, `iosSimulatorArm64`, `iosX64`, `androidNativeArm32`, `androidNativeArm64`, `androidNativeX64`, `androidNativeX86` |
+| runtime-api targets | `jvm`, `js`, `wasmJs`, `wasmWasi`, `linuxX64`, `linuxArm64`, `mingwX64`, `macosArm64`, `iosArm64`, `iosSimulatorArm64`, `iosX64`, `androidNativeArm32`, `androidNativeArm64`, `androidNativeX64`, `androidNativeX86` |
 
 ## Known limitations
 

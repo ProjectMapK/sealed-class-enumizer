@@ -1,15 +1,11 @@
-// referenceClass / referenceFunctions 等は 2.4 系で deprecated（後継は finderForBuiltins() /
-// finderForSource(fromFile) が返す DeclarationFinder で、引数は同じ ClassId / CallableId。差は参照を
-// IC の lookup へ記録する点にある）。参照先は runtime-api と stdlib の固定シンボルに限られ（docs/コンパイラプラグイン設計02.md §4.2）、
-// ファイル単位の lookup 記録を必要としないため、旧 API のまま DEPRECATION を抑止する
 @file:OptIn(UnsafeDuringIrConstructionAPI::class)
-@file:Suppress("DEPRECATION")
 
 package io.github.projectmapk.sealedClassEnumizer.compiler.ir
 
 import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeKey
 import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeLabelCase
 import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeNames
+import org.jetbrains.kotlin.backend.common.extensions.DeclarationFinder
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.ir.UNDEFINED_OFFSET
@@ -39,14 +35,18 @@ import org.jetbrains.kotlin.name.Name
 class EnumizeIrContext(val pluginContext: IrPluginContext, val defaultLabelCase: EnumizeLabelCase) {
     val generatedOrigin: IrDeclarationOrigin = IrDeclarationOrigin.GeneratedByPlugin(EnumizeKey)
 
+    // 参照先は runtime-api と stdlib の固定シンボルに限られるため、プラグインの動作に必須な
+    // ライブラリの宣言を引く入口を使う（参照は全ファイルからの lookup として IC へ記録される）
+    private val finder: DeclarationFinder = pluginContext.finderForBuiltins()
+
     val holderBaseClass: IrClassSymbol =
-        pluginContext.referenceClass(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID)
+        finder.findClass(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID)
             ?: error(
                 "runtime-api class not found on classpath: ${EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID}",
             )
 
     val holderBaseConstructor =
-        pluginContext.referenceConstructors(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID).single()
+        finder.findConstructors(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID).single()
 
     val holderEntriesProperty: IrPropertySymbol = holderProperty(EnumizeNames.ENTRIES)
 
@@ -61,8 +61,8 @@ class EnumizeIrContext(val pluginContext: IrPluginContext, val defaultLabelCase:
         holderFunction(EnumizeNames.GET_BY_LABEL_OR_NULL)
 
     val listOfVararg: IrSimpleFunctionSymbol =
-        pluginContext
-            .referenceFunctions(CallableId(FqName("kotlin.collections"), Name.identifier("listOf")))
+        finder
+            .findFunctions(CallableId(FqName("kotlin.collections"), Name.identifier("listOf")))
             .single { symbol ->
                 symbol.owner.parameters.size == 1 &&
                     symbol.owner.parameters.single().varargElementType != null
@@ -130,12 +130,8 @@ class EnumizeIrContext(val pluginContext: IrPluginContext, val defaultLabelCase:
         }
 
     private fun holderProperty(name: Name): IrPropertySymbol =
-        pluginContext
-            .referenceProperties(CallableId(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID, name))
-            .single()
+        finder.findProperties(CallableId(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID, name)).single()
 
     private fun holderFunction(name: Name): IrSimpleFunctionSymbol =
-        pluginContext
-            .referenceFunctions(CallableId(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID, name))
-            .single()
+        finder.findFunctions(CallableId(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID, name)).single()
 }

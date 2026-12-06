@@ -18,10 +18,10 @@ kotlin {
 
     jvm()
     js { nodejs() }
-    // wasm 系のターゲット宣言 DSL は KGP でまだ実験的であり、明示的なオプトインを要求する
-    @OptIn(ExperimentalWasmDsl::class) wasmJs { nodejs() }
-
-    @OptIn(ExperimentalWasmDsl::class) wasmWasi { nodejs() }
+    wasmJs { nodejs() }
+    // wasmWasi のターゲット宣言と実行環境の DSL は KGP でまだ実験的であり、明示的なオプトインを要求する。
+    // 実行環境は wasmtime とする（Node.js は Wasm コンポーネントモデルを扱えず、wasmWasi では非推奨）
+    @OptIn(ExperimentalWasmDsl::class) wasmWasi { wasmtime() }
     val os = System.getProperty("os.name")
     when {
         os.startsWith("Windows") -> mingwX64()

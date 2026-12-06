@@ -3,7 +3,6 @@ import com.vanniktech.maven.publish.KotlinMultiplatform
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
@@ -23,22 +22,12 @@ kotlin {
         }
     }
     js { nodejs() }
-    // wasm 系のターゲット宣言 DSL は KGP でまだ実験的であり、明示的なオプトインを要求する
-    @OptIn(ExperimentalWasmDsl::class) wasmJs { nodejs() }
-
-    @OptIn(ExperimentalWasmDsl::class) wasmWasi { nodejs() }
+    wasmJs { nodejs() }
+    // wasmWasi のターゲット宣言と実行環境の DSL は KGP でまだ実験的であり、明示的なオプトインを要求する。
+    // 実行環境は wasmtime とする（Node.js は Wasm コンポーネントモデルを扱えず、wasmWasi では非推奨）
+    @OptIn(ExperimentalWasmDsl::class) wasmWasi { wasmtime() }
     linuxX64()
     linuxArm64()
-    // macosX64 は Intel Mac 廃止に伴い KGP 2.4 で非推奨化されたが、代替ターゲットは無く
-    // （macosArm64 は別アーキテクチャ）、Intel Mac 向け klib の公開を維持するため宣言を残す。
-    // KGP 2.5 では非推奨が ERROR へ上がるため、2.5 以降へ差し替えたマイナー横断ビルドでは宣言しない
-    // （呼び出しのコンパイルは DEPRECATION_ERROR の抑制で通す）。
-    // 2.5 へ移行する時はこの分岐を削除し、macosX64 の宣言をやめる
-    val (kgpMajor, kgpMinor) = getKotlinPluginVersion().split(".").take(2).map(String::toInt)
-    if (!KotlinVersion(kgpMajor, kgpMinor).isAtLeast(2, 5)) {
-        @Suppress("DEPRECATION", "DEPRECATION_ERROR") macosX64()
-    }
-
     macosArm64()
     // iOS 系。純 Kotlin の klib のため宣言は mac 以外のホストでも成立し、
     // ホストで実行不能な分の扱いは gradle.properties の kotlin.native.ignoreDisabledTargets が受ける
@@ -46,11 +35,13 @@ kotlin {
     iosSimulatorArm64()
     iosX64()
     // Android NDK 向けの native ターゲット。Android/JVM（androidTarget）とは別物であり、
-    // そちらは jvm variant が受ける（KGP の platform.type 互換規則）
-    androidNativeArm32()
-    androidNativeArm64()
-    androidNativeX64()
-    androidNativeX86()
+    // そちらは jvm variant が受ける（KGP の platform.type 互換規則）。
+    // KGP 2.5 で非推奨化されたが代替ターゲットは無く、コンパイルできる間は klib の公開を維持するため
+    // 宣言を残す。非推奨が ERROR へ上がる版へ移行する時に宣言をやめる
+    @Suppress("DEPRECATION") androidNativeArm32()
+    @Suppress("DEPRECATION") androidNativeArm64()
+    @Suppress("DEPRECATION") androidNativeX64()
+    @Suppress("DEPRECATION") androidNativeX86()
     mingwX64()
 }
 

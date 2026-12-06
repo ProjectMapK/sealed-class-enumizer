@@ -48,7 +48,7 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         val annotated =
             context.session.predicateBasedProvider.matches(EnumizePredicates.ENUMIZE, declaration)
         with(context.session.enumizeHierarchyResolver) {
-            // typealias / import 別名表記の @Enumize は述語（エイリアス展開前に確定）に載らず生成が
+            // typealias 表記の @Enumize は述語（typealias 展開前に確定）に載らず生成が
             // 走らない。CHECKERS では解決済みアノテーションとして観測できるため、この差分をエラーにする
             // （静かな非生成を許さない。docs/コンパイラプラグイン設計01.md §7.2）
             if (!annotated && tracker.hasResolvedEnumizeAnnotation(symbol)) {

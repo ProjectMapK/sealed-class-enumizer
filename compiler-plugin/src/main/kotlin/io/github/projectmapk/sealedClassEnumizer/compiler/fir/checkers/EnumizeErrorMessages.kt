@@ -15,10 +15,9 @@ object EnumizeErrorMessages : BaseDiagnosticRendererFactory() {
             )
             map.put(
                 EnumizeErrors.ENUMIZE_ALIASED_ANNOTATION,
-                "'@Enumize' is applied through a typealias or an import alias. The plugin must " +
-                    "recognize '@Enumize' before aliases are resolved, so no API is generated for " +
-                    "this declaration. Apply the annotation by its direct name or its fully " +
-                    "qualified name.",
+                "'@Enumize' is applied through a typealias. The plugin must recognize '@Enumize' " +
+                    "before typealiases are expanded, so no API is generated for this " +
+                    "declaration. Apply '@Enumize' itself instead of the typealias.",
             )
             map.put(
                 EnumizeErrors.ENUMIZE_ON_EXPECT,
