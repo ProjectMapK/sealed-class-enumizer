@@ -77,7 +77,7 @@ class EnumizeNamesTest {
         )
 
     // 値引数名は kotlin-reflect でしか取得できない（KCallable.parameters）。
-    // プラグイン本体には持ち込めないため、テストのみで参照する
+    // プラグイン本体は kotlin-reflect に依存しないため、テストのみで参照する
     private fun valueParameterName(function: KFunction<*>): String =
         checkNotNull(function.parameters.single { it.kind == KParameter.Kind.VALUE }.name)
 }
