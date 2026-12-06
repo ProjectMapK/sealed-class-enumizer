@@ -10,6 +10,8 @@ for what each part means.
 
 ## [Unreleased]
 
+## [2.5.0-0.1.4]
+
 ### Added
 
 - #110: `@Enumize` can be applied through an import alias. `ENUMIZE_ALIASED_ANNOTATION` is now
