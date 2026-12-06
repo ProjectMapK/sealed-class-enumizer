@@ -3,18 +3,18 @@
 # catalog の maven 版・README / docs / .idea 中の現行バージョン表記はマニフェスト更新では変わらないため、
 # CI（ルートの checkMavenVersion / checkVersionMentions）が乖離を検出したら、
 # 同期タスク（syncMavenVersion / syncVersionMentions）の実行結果を更新 PR へコミットして追随させる。
-# 解決済み依存グラフ（推移依存含む）に対する alerts は ci.yml の dependency-submission ジョブが補完する
+# npm は対象に含めない。kotlin-js-store/yarn.lock は KGP が JS のテストランナー（mocha）用に生成し、
+# 版も KGP が決める。宣言元の package.json もリポジトリには無い（ビルド時に build/ へ生成される）
 #
-# npm（kotlin-js-store/yarn.lock）は version updates の対象に含めない。lockfile は KGP が
-# JS/wasm テストランナー用に生成する成果物であり、宣言元の package.json はリポジトリに存在しないため、
-# Dependabot の更新 PR は次の kotlinUpgradeYarnLock で失われる。alerts は次の基準で捌く。
-#   1. 上流の宣言レンジ内に修正版がある場合: lockfile を作り直して追随する（手順は CLAUDE.md）。
-#      上流の解決へ合わせる通常の更新と同じ操作であり、alert 固有の手当ては要らない
-#   2. レンジ内に修正版が無い場合: tolerable_risk として dismiss し、上流が追随するのを待つ。npm 依存は
-#      runtime-api の配布物に入らず（生成 package.json は依存ゼロ、公開先は Maven Central のみ）、
-#      処理する入力も CI 内の自リポジトリのテスト成果物に限られる。resolutions による major 跨ぎの
-#      強制上書きは、上流が検証していない組み合わせをテストランナーへ注入するため、重大な脆弱性に
-#      上流が追随しないときに限って検討する
+# alerts はこのファイルの設定に依らない。Gradle の依存は ci.yml の dependency-submission が配布物の
+# 依存に絞って登録するが、両ビルドの kotlin-js-store/yarn.lock は GitHub が静的に検出し、
+# テストランナーの依存も runtime として alerts を上げる（yarn v1 の lockfile は scope を持たない）。
+# その low / medium はリポジトリ設定の auto-triage 規則が manifest path で絞って無期限に dismiss する。
+# 配布物に入らず（runtime-api の生成 package.json は依存ゼロ）、処理する入力も自リポジトリの
+# テスト成果物に限られるためである。yarn.lock の配置を変えたら規則の manifest path も合わせる。
+# high / critical は個別に判断する。上流の宣言レンジ内に修正版があれば yarn.lock を作り直し
+# （手順は CLAUDE.md）、無ければ脆弱な箇所へ到達する場合に限り resolutions で上書きする
+# （上流が検証していない組み合わせになるため）。到達しなければ dismiss する
 version: 2
 updates:
   # integration-test は独立した Gradle ビルドだが、その settings はルートビルドを composite 参照するため、
