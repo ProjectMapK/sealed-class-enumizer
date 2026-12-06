@@ -20,8 +20,8 @@ so `plugins {}` resolves it without extra repository configuration:
 
 ```kotlin
 plugins {
-    kotlin("jvm") version "2.4.21" // or kotlin("multiplatform") — any Kotlin target plugin
-    id("io.github.projectmapk.sealed-class-enumizer") version "2.4.21-0.1.3"
+    kotlin("jvm") version "2.5.0" // or kotlin("multiplatform") — any Kotlin target plugin
+    id("io.github.projectmapk.sealed-class-enumizer") version "2.5.0-0.1.4"
 }
 ```
 
@@ -57,7 +57,7 @@ execution, production and test compilations alike.
     <dependency>
       <groupId>io.github.projectmapk</groupId>
       <artifactId>sealed-class-enumizer-maven-plugin</artifactId>
-      <version>2.4.21-0.1.3</version>
+      <version>2.5.0-0.1.4</version>
     </dependency>
   </dependencies>
 </plugin>
@@ -70,7 +70,7 @@ dependency (Maven resolves the platform artifact, hence the `-jvm` suffix):
 <dependency>
   <groupId>io.github.projectmapk</groupId>
   <artifactId>sealed-class-enumizer-runtime-api-jvm</artifactId>
-  <version>2.4.21-0.1.3</version>
+  <version>2.5.0-0.1.4</version>
 </dependency>
 ```
 
@@ -319,7 +319,7 @@ Label uniqueness within a hierarchy is enforced at compile time.
 
 | | |
 |---|---|
-| Kotlin | 2.4.x, K2 only. The plugin version encodes the Kotlin minor it targets; applying it to another Kotlin minor produces a build warning |
+| Kotlin | 2.5.x, K2 only. The plugin version encodes the Kotlin minor it targets; applying it to another Kotlin minor produces a build warning |
 | Version format | `<KotlinVersion>-<pluginVersion>` |
 | Build environment | Gradle 9+ or Maven 3.9+ / JDK 17+ |
 | runtime-api (JVM) | Java 8+ bytecode |
