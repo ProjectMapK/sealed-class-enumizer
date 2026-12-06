@@ -56,6 +56,8 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
     }
 
     // ---- ネスト分類子（名前の確定は COMPANION_GENERATION フェーズ） ----
+    // companion をネスト分類子として生成する方式は、上流で非推奨化が予定されている
+    // （docs/コンパイラプラグイン設計00.md §5.4 の KT-92251）
 
     override fun getNestedClassifiersNames(
         classSymbol: FirClassSymbol<*>,
