@@ -3,6 +3,12 @@
 # （ルート build と公開可能ターゲットの検査）・windows = mingwX64 の実行テストのみ（native の box 実行はホスト依存ゲートで
 # Windows でしか走らない）。main への push では加えて依存グラフを登録する。
 # アクションはコミットハッシュで固定する（末尾コメントの vX.Y.Z は参照用。更新は Dependabot が追随する）。
+#
+# キャッシュの保存は main でのみ行い、PR では復元だけにする（setup-gradle の既定と揃える）。PR の ref へ
+# 保存したエントリは同じ PR からしか復元できない一方でリポジトリのキャッシュ容量（上限 10GB）を埋め、
+# 超過分は最終アクセスの古い順に追い出されるため、main のエントリが消える。actions/cache には保存を
+# 止める指定が無いため、restore と save に分けて save を main に限る。カタログを変更する PR は
+# 実行毎に取得し直すことになるが、main のキャッシュを残す方を取る
 name: CI
 
 # ビルド入力の allowlist で無駄な実行を避ける（除外方式は、他のワークフローの追加・編集など
@@ -112,11 +118,17 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       # K/N ツールチェーンと platform libs（Apple 系 klib のクロスコンパイルを含む）
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: konan
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
       - run: ./gradlew build
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.konan.outputs.cache-hit != 'true'
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan.outputs.cache-primary-key }}
 
   # integration-test は 9 モジュールのビルドと、重いテスト（TestKit / Maven）を別ジョブへ分ける。
   # 同一ジョブだと互いにランナーのコアを奪い合い、開始が待たされる
@@ -132,13 +144,19 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: konan
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
       - run: >-
           ./gradlew -p integration-test build
           -x :gradle-integration:test -x :maven-integration:test
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.konan.outputs.cache-hit != 'true'
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan.outputs.cache-primary-key }}
 
   # TestKit テストはランナーを増やして分割する。ランナーのコア数ではジョブ内の並行度を上げても
   # 実行時間が縮まらないため（同時実行 2 で 1 割・4 で頭打ち）、ジョブ内は直列にして分割数で稼ぐ。
@@ -159,7 +177,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: konan
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -168,6 +187,11 @@ jobs:
       - run: >-
           ./gradlew -p integration-test :gradle-integration:test --rerun
           -PtestShardIndex=${{ matrix.shard }} -PtestShardCount=3 -PtestKitParallelism=1
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.konan.outputs.cache-hit != 'true'
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan.outputs.cache-primary-key }}
 
   # Maven ビルドの検証（docs/test/ケース06-ビルド動態.md §7）。Maven 本体は Gradle 側の依存として
   # 取得するためインストール手順は要らない。フィクスチャは Kotlin 一式をテスト専用のローカルリポジトリ
@@ -184,13 +208,19 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: maven-repo
         with:
           path: integration-test/maven-integration/build/maven-local-repo
           key: maven-repo-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
       # フィクスチャの入力にはローカル Maven の非タイムスタンプ SNAPSHOT が含まれ UP-TO-DATE 判定が
       # 信用できないため --rerun で必ず再実行する（TestKit と同じ理由）
       - run: ./gradlew -p integration-test :maven-integration:test --rerun
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.maven-repo.outputs.cache-hit != 'true'
+        with:
+          path: integration-test/maven-integration/build/maven-local-repo
+          key: ${{ steps.maven-repo.outputs.cache-primary-key }}
 
   build-macos:
     needs: changes
@@ -204,7 +234,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: konan
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
@@ -212,6 +243,11 @@ jobs:
       # CD と同じランナーで、宣言ターゲットが全て公開できることを確かめる（賄えないターゲットの
       # publication は静かに落ちるため、公開時ではなく PR の時点で検出する）
       - run: ./gradlew :sealed-class-enumizer-runtime-api:checkPublishableTargets
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.konan.outputs.cache-hit != 'true'
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan.outputs.cache-primary-key }}
 
   native-windows:
     needs: changes
@@ -225,11 +261,17 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: konan
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
       - run: ./gradlew.bat -p integration-test :mpp-producer:mingwX64Test
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.konan.outputs.cache-hit != 'true'
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan.outputs.cache-primary-key }}
 
   # 現行バージョン表記と単一情報源の一致検証（ルートの checkVersionMentions。乖離時は
   # ./gradlew syncVersionMentions の結果をコミットして追随する）。ビルド入力を変更する PR
