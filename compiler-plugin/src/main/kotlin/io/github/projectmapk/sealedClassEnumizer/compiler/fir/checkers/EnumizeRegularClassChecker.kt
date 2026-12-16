@@ -299,28 +299,30 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
             } else {
                 setOf(EnumizeNames.AS_ENUMISH)
             }
-        reportConflicts(declaration, symbol, leafNames, base)
+        reportConflicts(declaration, leafNames, base)
         if (isObjectLeaf) return
         val companion = symbol.companionObjectSymbol ?: return
         if (companion.isGeneratedByEnumize) return
         val kindNames = setOf(EnumizeNames.LABEL, EnumizeNames.ENUMIZED_CLASS_PROPERTY)
-        reportConflicts(companion.fir, companion, kindNames, base)
+        reportConflicts(companion.fir, kindNames, base)
     }
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
     private fun EnumizeHierarchyResolver.reportConflicts(
         declaration: FirRegularClass,
-        symbol: FirRegularClassSymbol,
         names: Set<Name>,
         base: FirRegularClassSymbol,
     ) {
-        for (member in manualMembersNamed(declaration, names)) {
+        for (member in declaration.declarations) {
+            val name = member.callableNameOrNull ?: continue
+            if (name !in names || member.symbol.isGeneratedByEnumize) continue
             reporter.reportOn(
                 member.source,
                 EnumizeErrors.ENUMIZE_MEMBER_CONFLICT,
-                member.callableNameOrNull?.asString().orEmpty(),
+                name.asString(),
             )
         }
+        val symbol = declaration.symbol
         val inheritedConflicts =
             (inheritedConcreteConflicts(symbol, names, base) +
                     inheritedFinalClassConflicts(symbol, names))
@@ -333,15 +335,6 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
             )
         }
     }
-
-    private fun EnumizeHierarchyResolver.manualMembersNamed(
-        declaration: FirRegularClass,
-        names: Set<Name>,
-    ): List<FirDeclaration> =
-        declaration.declarations.filter { member ->
-            val name = member.callableNameOrNull
-            name != null && name in names && !member.symbol.isGeneratedByEnumize
-        }
 
     // 階層外のユーザー interface から同名メンバーの default 実装（具象）を継承している構成の検出
     private fun EnumizeHierarchyResolver.inheritedConcreteConflicts(
