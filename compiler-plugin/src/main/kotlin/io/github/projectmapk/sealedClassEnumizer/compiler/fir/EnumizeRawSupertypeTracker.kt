@@ -169,7 +169,7 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
         // その import 先が唯一の意味であり、FQN 表記ではない
         if (scopeClassId == null) {
             val bound = explicitBindingOf(imports, firstName) != null
-            return if (bound) null else qualifiedNameClassId(parts, useSite)
+            return if (bound) null else qualifiedNameClassId(parts)
         }
         return parts.drop(1).fold(scopeClassId) { id, part -> id.createNestedClassId(part) }
     }
@@ -192,10 +192,10 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
         // 明示 import は同一パッケージのトップレベルより優先されるため、束縛があればその import 先だけが
         // 候補になる（辿れない場合も後続の候補へは落とさない）
         val binding = explicitBindingOf(imports, firstName)
-        if (binding != null) return importedClassId(binding, useSite)
+        if (binding != null) return binding.importedFqName?.let(::resolvableClassId)
         val topLevel = ClassId(useSite.classId.packageFqName, firstName)
         if (resolvesToClassLike(topLevel)) return topLevel
-        return starImportedClassId(firstName, imports, useSite)
+        return starImportedClassId(firstName, imports)
     }
 
     // 外側クラス 1 段の static scope。コンパイラが nested class の supertype 解決へ与えるスコープと同じ構成で、
@@ -247,54 +247,41 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
             !import.isAllUnder && (import.aliasName ?: import.importedFqName?.shortName()) == name
         }
 
-    // import 先の ClassId（エイリアス名による束縛でも import 先そのものを指す）。別パッケージのクラスは
-    // sealed の言語規則により階層の supertype になり得ないが、typealias は別パッケージにあっても
-    // 展開先が階層の基底になりうるため、import 先はそのまま候補とする
-    private fun importedClassId(import: FirImport, useSite: FirClassLikeSymbol<*>): ClassId? {
-        val importedFqName = import.importedFqName ?: return null
-        return resolvableClassId(importedFqName, useSite)
-    }
-
     // star import（`import pkg.*`）経由の名前。同一パッケージのトップレベルの次に効くスコープ段であり、
     // 最初に解決される候補のみを採る
     private fun starImportedClassId(
         firstName: Name,
         imports: List<FirImport>,
-        useSite: FirClassLikeSymbol<*>,
     ): ClassId? =
         imports
             .filter { it.isAllUnder }
             .firstNotNullOfOrNull { import ->
-                import.importedFqName?.child(firstName)?.let { resolvableClassId(it, useSite) }
+                import.importedFqName?.child(firstName)?.let(::resolvableClassId)
             }
 
     // パッケージ名から書かれた参照（FQN 表記）
-    private fun qualifiedNameClassId(parts: List<Name>, useSite: FirClassLikeSymbol<*>): ClassId? {
+    private fun qualifiedNameClassId(parts: List<Name>): ClassId? {
         val fqName = parts.fold(FqName.ROOT) { name, part -> name.child(part) }
-        return resolvableClassId(fqName, useSite)
+        return resolvableClassId(fqName)
     }
 
-    // FqName の ClassId としての解釈。同一パッケージ配下のネスト参照 → トップレベル宣言 の順に実在する
-    // 候補を採る（typealias は言語規則によりトップレベル限定のため、別パッケージのエイリアスもこの 2 形で届く）
-    private fun resolvableClassId(fqName: FqName, useSite: FirClassLikeSymbol<*>): ClassId? {
-        if (fqName.isRoot) return null
-        val nested = classIdInPackage(useSite.classId.packageFqName, fqName)
-        if (nested != null && resolvesToClassLike(nested)) return nested
-        return ClassId(fqName.parent(), fqName.shortName()).takeIf(::resolvesToClassLike)
-    }
-
-    // packageFqName 配下を指す fqName の ClassId（ネストクラスへの参照も畳んで構成する）
-    private fun classIdInPackage(packageFqName: FqName, fqName: FqName): ClassId? {
-        val packageSegments = packageFqName.pathSegments()
-        val segments = fqName.pathSegments()
-        if (segments.size <= packageSegments.size) return null
-        if (segments.subList(0, packageSegments.size) != packageSegments) return null
-        val relativeSegments = segments.subList(packageSegments.size, segments.size)
-        return relativeSegments.drop(1).fold(ClassId(packageFqName, relativeSegments.first())) {
-            id,
-            name ->
-            id.createNestedClassId(name)
+    // 別パッケージのネストした typealias も展開先が同じパッケージの sealed 型になりうる。
+    // import・FQN とも、末尾からパッケージとクラスの境界を探す
+    private fun resolvableClassId(fqName: FqName): ClassId? {
+        var outer = fqName
+        val nested = ArrayDeque<Name>()
+        while (!outer.isRoot) {
+            val topLevel = ClassId.topLevel(outer)
+            if (resolvesToClassLike(topLevel)) {
+                if (nested.isEmpty()) return topLevel
+                return nested
+                    .fold(topLevel, ClassId::createNestedClassId)
+                    .takeIf(::resolvesToClassLike)
+            }
+            nested.addFirst(outer.shortName())
+            outer = outer.parent()
         }
+        return null
     }
 
     private fun resolvesToClassLike(classId: ClassId): Boolean = classLikeSymbol(classId) != null
