@@ -19,6 +19,7 @@ import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirRegularClassChecker
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
+import org.jetbrains.kotlin.fir.declarations.FirCallableDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirProperty
@@ -31,7 +32,6 @@ import org.jetbrains.kotlin.fir.resolve.SupertypeSupplier
 import org.jetbrains.kotlin.fir.resolve.forEachSupertypeWithInheritor
 import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
-import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.ConeKotlinTypeProjection
@@ -322,12 +322,7 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
                 name.asString(),
             )
         }
-        val symbol = declaration.symbol
-        val inheritedConflicts =
-            (inheritedConcreteConflicts(symbol, names, base) +
-                    inheritedFinalClassConflicts(symbol, names))
-                .distinct()
-        for (name in inheritedConflicts) {
+        for (name in inheritedConflicts(declaration.symbol, names, base)) {
             reporter.reportOn(
                 declaration.source,
                 EnumizeErrors.ENUMIZE_MEMBER_CONFLICT,
@@ -336,8 +331,10 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         }
     }
 
-    // 階層外のユーザー interface から同名メンバーの default 実装（具象）を継承している構成の検出
-    private fun EnumizeHierarchyResolver.inheritedConcreteConflicts(
+    // 階層外 interface の default 実装を生成 override で置き換えない。
+    // クラスは階層内外とも final のみが対象。final を踏むとコンパイルを通過しても
+    // 実行時のクラスロードで IncompatibleClassChangeError になる
+    private fun EnumizeHierarchyResolver.inheritedConflicts(
         symbol: FirRegularClassSymbol,
         names: Set<Name>,
         base: FirRegularClassSymbol,
@@ -350,62 +347,44 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
                 generatedEnumishClassId(base),
                 generatedEnumishCompanionClassId(base),
             )
-        val foreignInterfaces =
-            supertypeClosure(symbol).filter { superSymbol ->
-                superSymbol.classKind == ClassKind.INTERFACE &&
-                    superSymbol.classId !in excludedClassIds &&
-                    basesOf(superSymbol).isEmpty() &&
-                    !isEnumizeBase(superSymbol)
-            }
-        return names.filter { name ->
-            foreignInterfaces.any { iface -> declaresConcreteMember(iface, name) }
-        }
-    }
-
-    private fun declaresConcreteMember(symbol: FirRegularClassSymbol, name: Name): Boolean =
-        symbol.fir.declarations.any { member ->
-            when (member) {
-                is FirNamedFunction -> member.name == name && member.body != null
-                is FirProperty ->
-                    member.name == name &&
-                        (member.getter?.body != null || member.initializer != null)
-                else -> false
+        val conflicts = mutableSetOf<Name>()
+        for (owner in supertypeClosure(symbol)) {
+            if (owner.classKind == ClassKind.INTERFACE) {
+                if (
+                    owner.classId in excludedClassIds ||
+                        basesOf(owner).isNotEmpty() ||
+                        isEnumizeBase(owner)
+                )
+                    continue
+            } else if (owner.classKind != ClassKind.CLASS) continue
+            for (member in owner.fir.declarations) {
+                if (member !is FirCallableDeclaration) continue
+                val name = member.callableNameOrNull ?: continue
+                if (name in names && member.conflictsWithOverride(name, owner.classKind)) {
+                    conflicts.add(name)
+                }
             }
         }
-
-    // クラス supertype（階層内外を問わない）から継承する final 具象メンバーの検出。
-    // 生成 override が final メンバーを踏む構成は FE 診断の無いままコンパイルを通過し、
-    // 実行時のクラスロードで IncompatibleClassChangeError になるため、コンパイル時にエラーとする。
-    // 対象は JVM シグネチャが実際に衝突する宣言種別のみ（label / enumizedClass はプロパティ・
-    // asEnumish は引数なし関数。種別交差は衝突せず成立するため対象外）
-    private fun EnumizeHierarchyResolver.inheritedFinalClassConflicts(
-        symbol: FirRegularClassSymbol,
-        names: Set<Name>,
-    ): List<Name> {
-        val classSupertypes = supertypeClosure(symbol).filter { it.classKind == ClassKind.CLASS }
-        return names.filter { name ->
-            classSupertypes.any { superClass -> declaresFinalConflictingMember(superClass, name) }
-        }
+        return names.filter { it in conflicts }
     }
 
-    private fun declaresFinalConflictingMember(symbol: FirRegularClassSymbol, name: Name): Boolean =
-        symbol.fir.declarations.any { member -> isFinalConflictingMember(member, name) }
-
-    private fun isFinalConflictingMember(member: FirDeclaration, name: Name): Boolean =
-        if (name == EnumizeNames.AS_ENUMISH) {
-            member is FirNamedFunction &&
-                member.name == name &&
-                member.valueParameters.isEmpty() &&
-                member.receiverParameter == null &&
-                isFinalNonPrivateMember(member.symbol)
-        } else {
-            member is FirProperty && member.name == name && isFinalNonPrivateMember(member.symbol)
-        }
-
-    // private はサブクラスの override 解決に参加しないため衝突しない（final でも生成側が独立に成立する）
-    private fun isFinalNonPrivateMember(symbol: FirCallableSymbol<*>): Boolean {
+    // 逆直列化した宣言には本体が無いため、具象かどうかは解決済みの modality で判定する。
+    // 継承に参加しない private と、引数やレシーバが異なり override しない宣言は衝突しない
+    private fun FirCallableDeclaration.conflictsWithOverride(
+        name: Name,
+        ownerKind: ClassKind,
+    ): Boolean {
+        if (receiverParameter != null || contextParameters.isNotEmpty()) return false
         val status = symbol.resolvedStatus
-        return status.modality == Modality.FINAL && status.visibility != Visibilities.Private
+        if (Visibilities.isPrivate(status.visibility) || status.isStatic) return false
+        if (ownerKind == ClassKind.CLASS && status.modality != Modality.FINAL) return false
+        if (status.modality == Modality.ABSTRACT) return false
+        return when (name) {
+            EnumizeNames.AS_ENUMISH -> this is FirNamedFunction && valueParameters.isEmpty()
+            EnumizeNames.LABEL,
+            EnumizeNames.ENUMIZED_CLASS_PROPERTY -> this is FirProperty
+            else -> false
+        }
     }
 
     // ---- kind の一意対応（AMBIGUOUS_KIND）: 階層内・利用側（プラグイン適用モジュール）の双方 ----
@@ -478,12 +457,13 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
                 superSymbol.fir.declarations.any { isVisibleLabelProperty(it) }
         }
 
-    // private プロパティはクラス外の呼び出し点の解決に参加せず継承もされないため、シャドーイングの対象から外す
+    // private とメンバー拡張はクラス外からの x.label の解決に参加しない
     private fun EnumizeHierarchyResolver.isVisibleLabelProperty(
         declaration: FirDeclaration,
     ): Boolean {
         if (declaration !is FirProperty || declaration.name != EnumizeNames.LABEL) return false
         if (declaration.symbol.isGeneratedByEnumize) return false
-        return declaration.status.visibility != Visibilities.Private
+        return declaration.receiverParameter == null &&
+            !Visibilities.isPrivate(declaration.status.visibility)
     }
 }
