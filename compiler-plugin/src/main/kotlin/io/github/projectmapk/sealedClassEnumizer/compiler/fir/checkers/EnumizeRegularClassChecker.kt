@@ -9,6 +9,7 @@ import io.github.projectmapk.sealedClassEnumizer.compiler.fir.EnumizePredicates
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.callableNameOrNull
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.enumizeHierarchyResolver
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.isGeneratedByEnumize
+import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.descriptors.Visibilities
@@ -26,6 +27,9 @@ import org.jetbrains.kotlin.fir.declarations.utils.isActual
 import org.jetbrains.kotlin.fir.declarations.utils.isExpect
 import org.jetbrains.kotlin.fir.declarations.utils.isLocal
 import org.jetbrains.kotlin.fir.extensions.predicateBasedProvider
+import org.jetbrains.kotlin.fir.resolve.SupertypeSupplier
+import org.jetbrains.kotlin.fir.resolve.forEachSupertypeWithInheritor
+import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
@@ -103,13 +107,7 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
             reporter.reportOn(declaration.source, EnumizeErrors.ENUMIZE_ON_ACTUAL)
         }
         checkReservedNestedName(declaration)
-        checkManualEnumizedSupertype(symbol, symbol, symbol)
-        // 手動 Enumized<K> の判定は間接継承（interface MyBase : Enumized<K> 経由）も対象とする
-        // （docs/エッジケースへの対応方針.md §2）。他の @Enumize 基底は生成された Enumized を持つため除く
-        for (superSymbol in supertypeClosure(symbol)) {
-            if (isEnumizeBase(superSymbol)) continue
-            checkManualEnumizedSupertype(symbol, superSymbol, symbol)
-        }
+        checkEnumizedSupertypes(symbol, symbol)
     }
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
@@ -123,33 +121,56 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         reporter.reportOn(userEnumish.source, EnumizeErrors.ENUMIZE_RESERVED_NAME_CLASH)
     }
 
-    // 型引数の異なる手動継承 : Enumized<別の型>。declaring の直接 supertype を検査し、
-    // declaring が報告対象自身でない場合（間接継承）は報告対象側の宣言へ位置づける。
-    // 照合は supertype の頭・型引数とも typealias 展開後で行う（別名は同一の型であり、
-    // 表記の違いで扱いを変えてはならない。docs/コンパイラプラグイン設計01.md §4・§6.2）
+    // 宣言ごとの直接継承は当該 supertype の位置へ報告する。基底への注入は間接継承でも
+    // 抑止するため、基底に限り継承経路を辿り、不一致をその基底の宣言へ報告する
     context(context: CheckerContext, reporter: DiagnosticReporter)
-    private fun EnumizeHierarchyResolver.checkManualEnumizedSupertype(
-        reportTarget: FirRegularClassSymbol,
-        declaring: FirRegularClassSymbol,
+    private fun EnumizeHierarchyResolver.checkEnumizedSupertypes(
+        symbol: FirRegularClassSymbol,
         base: FirRegularClassSymbol,
     ) {
-        val expectedArgument = generatedEnumishClassId(base)
-        for (ref in declaring.resolvedSuperTypeRefs) {
-            val coneType = tracker.expandedType(ref.coneType) as? ConeClassLikeType ?: continue
-            if (coneType.classId != EnumizeNames.ENUMIZED_CLASS_ID) continue
-            val argument = coneType.typeArguments.firstOrNull() as? ConeKotlinTypeProjection
-            val argumentClassId = argument?.type?.let(tracker::expandedClassId)
-            if (argumentClassId != expectedArgument) {
-                val source =
-                    if (declaring === reportTarget) ref.source ?: reportTarget.source
-                    else reportTarget.source
-                reporter.reportOn(
-                    source,
-                    EnumizeErrors.ENUMIZE_MANUAL_SUPERTYPE_MISMATCH,
-                    coneType.renderReadable(),
-                    "Enumized<${expectedArgument.asFqNameString()}>",
-                )
+        for (ref in symbol.resolvedSuperTypeRefs) {
+            val type = ref.coneType as? ConeClassLikeType ?: continue
+            checkEnumizedArgument(type, base, ref.source ?: symbol.source)
+        }
+        if (symbol !== base) return
+
+        // 間接継承では中継宣言の型変数を、この基底から見た実引数に置換して照合する。
+        // 他の @Enumize 基底は生成された Enumized を持つため除く（docs/エッジケースへの対応方針.md §2）
+        symbol.forEachSupertypeWithInheritor(
+            deep = true,
+            lookupInterfaces = true,
+            substituteSuperTypes = true,
+            useSiteSession = context.session,
+            supertypeSupplier = SupertypeSupplier.Default,
+        ) { type, declaring ->
+            if (
+                declaring !== symbol &&
+                    declaring is FirRegularClassSymbol &&
+                    !isEnumizeBase(declaring)
+            ) {
+                checkEnumizedArgument(type, symbol, symbol.source)
             }
+        }
+    }
+
+    // 頭・型引数とも typealias 展開後に照合する（docs/コンパイラプラグイン設計01.md §4・§6.2）
+    context(context: CheckerContext, reporter: DiagnosticReporter)
+    private fun EnumizeHierarchyResolver.checkEnumizedArgument(
+        type: ConeClassLikeType,
+        base: FirRegularClassSymbol,
+        source: KtSourceElement?,
+    ) {
+        val expanded = type.fullyExpandedType()
+        if (expanded.classId != EnumizeNames.ENUMIZED_CLASS_ID) return
+        val expectedArgument = generatedEnumishClassId(base)
+        val argument = expanded.typeArguments.firstOrNull() as? ConeKotlinTypeProjection
+        if (argument?.type?.fullyExpandedType()?.classId != expectedArgument) {
+            reporter.reportOn(
+                source,
+                EnumizeErrors.ENUMIZE_MANUAL_SUPERTYPE_MISMATCH,
+                expanded.renderReadable(),
+                "Enumized<${expectedArgument.asFqNameString()}>",
+            )
         }
     }
 
@@ -201,7 +222,7 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
     ) {
         val symbol = declaration.symbol
         val base = membership.base
-        checkManualEnumizedSupertype(symbol, symbol, base)
+        checkEnumizedSupertypes(symbol, base)
         if (!membership.isLeaf) return
         checkLabelClash(declaration, base)
         if (declaration.status.isInner) {

@@ -32,3 +32,13 @@ interface OkIndBase : Enumized<OkIndSi.Enumish>
 sealed interface OkIndSi : OkIndBase {
     data object L : OkIndSi
 }
+
+// 複数段を経て実引数が確定する。中継 interface の型変数そのものは生成 Enumish と一致しない
+interface OkGenericBase<K : Enumish> : Enumized<K>
+
+interface OkRelay<A, B : Enumish> : OkGenericBase<B>
+
+@Enumize
+sealed interface OkGenericSi : OkRelay<String, OkGenericSi.Enumish> {
+    class L : OkGenericSi
+}
