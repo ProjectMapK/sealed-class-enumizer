@@ -7,3 +7,8 @@ repositories {
     mavenLocal()
     mavenCentral()
 }
+
+tasks.register<JavaExec>("runMain") {
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("io.github.projectmapk.sweep.tasfhead.SwSfSiKt")
+}

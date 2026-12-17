@@ -169,7 +169,7 @@ class DiagSingleOkTest : DiagTestBase() {
         assertFragmentAbsent(output, DiagFragments.LANG_SUPERTYPE_APPEARS_TWICE)
     }
 
-    // docs/test/ケース04-診断.md DIA-52: 照合は typealias 展開後（型引数別名・頭別名の先解決配置・
+    // docs/test/ケース04-診断.md DIA-52: 照合は typealias 展開後（型引数別名・頭別名の前後両配置・
     // 末端 Enumish 別名・同一ファイル別名の raw 追跡）
     @Test
     fun typealiasedSupertypesMatchAfterExpansion() {

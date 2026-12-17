@@ -1,6 +1,9 @@
 package io.github.projectmapk.ickacc
 
-// private companion（kind）→ 末端クラス内にネストした IR-only アクセサ経由で load
+// companion とネストした末端のアクセサが同じクラスに集まる。改名の影響をこのファイルに絞る
 class KaPriv(val v: Int) : KaSi {
     private companion object
+
+    private class First : KaSi
+    private object Second : KaSi
 }

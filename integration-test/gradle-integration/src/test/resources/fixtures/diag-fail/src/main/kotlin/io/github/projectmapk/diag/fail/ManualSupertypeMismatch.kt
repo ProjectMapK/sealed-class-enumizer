@@ -18,7 +18,7 @@ sealed interface Ms1Si : Enumized<MsWrong> {
     data object L1 : Ms1Si
 }
 
-// --- DIA-47: 自作 interface 経由（supertypeClosure）の不一致 ---
+// --- DIA-47: 自作 interface 経由の不一致 ---
 
 interface Ms2MyBase : Enumized<MsWrong>
 
@@ -97,3 +97,9 @@ interface Ms9K
 sealed interface Ms9Si : Enumized<Ms9K> {
     data object L9 : Ms9Si
 }
+
+// DIA-47: 型変数経由の不一致も実引数で報告する
+interface MsGenericBase<K : Enumish> : Enumized<K>
+
+@Enumize
+sealed interface MsGenericSi : MsGenericBase<MsWrong>

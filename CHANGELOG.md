@@ -10,6 +10,21 @@ for what each part means.
 
 ## [Unreleased]
 
+### Fixed
+
+- #117: Using a typealias for `Enumized<Base.Enumish>` as a supertype of an `@Enumize` base no
+  longer crashes the compiler when the alias is in the same file or resolved later. Calls to a
+  protected sealed class constructor through a typealias also compile correctly.
+- #117: The plugin now recognizes leaves that inherit through a typealias nested in a class in
+  another package.
+- #117: When a base inherits `Enumized<K>` through generic interfaces, the plugin checks the
+  actual type argument and reports it in mismatch diagnostics.
+- #117: The plugin now detects conflicts with default interface implementations inherited from
+  other modules. It also avoids false conflicts with inherited overloads, member extensions and
+  private declarations, and no longer warns that a member extension shadows `label`.
+- #117: Private leaves in the same enclosing class now have distinct accessors. Previously,
+  `entries` could contain duplicate values or throw `NoSuchMethodError` on the JVM.
+
 ## [2.5.0-0.1.4]
 
 ### Added

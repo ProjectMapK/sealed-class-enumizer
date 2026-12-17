@@ -38,3 +38,34 @@ open class OkCiPvBase {
 
 // private の label は override 解決に参加しない
 object OkCiPv : OkCiPvBase(), OkCiSi
+
+// 拡張レシーバやコンテキスト引数を持つ final メンバーは生成 override と共存できる
+open class OkCiExtraBase {
+    val String.label: String get() = this
+
+    context(value: Int)
+    val enumizedClass: Int get() = value
+
+    context(value: Int)
+    fun asEnumish(): Int = value
+}
+
+object OkCiExtra : OkCiExtraBase(), OkCiSi
+
+// 継承したメンバー拡張・自身のメンバー拡張のいずれも値に対する label 拡張を隠さない
+class OkCiInherited : OkCiExtraBase(), OkCiSi
+
+class OkCiOwn : OkCiSi {
+    val String.label: String get() = this
+}
+
+// interface の private 実装は継承されず、引数付き過負荷も生成 override に置き換わらない
+interface OkCiDefaults {
+    private val label: String get() = "private"
+
+    val String.enumizedClass: String get() = this
+
+    fun asEnumish(value: String): String = value
+}
+
+object OkCiDefault : OkCiDefaults, OkCiSi

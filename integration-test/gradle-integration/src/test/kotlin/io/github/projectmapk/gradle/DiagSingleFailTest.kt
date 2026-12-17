@@ -374,15 +374,19 @@ class DiagSingleFailTest : DiagTestBase() {
         )
     }
 
-    // docs/test/ケース04-診断.md DIA-47: 自作基底 interface 経由（supertypeClosure）の不一致でも MSM
+    // docs/test/ケース04-診断.md DIA-47: 間接継承の不一致を実引数で報告する
     @Test
     fun indirectEnumizedMismatchIsReported() {
-        assertDiagnosticAt(
-            fail(),
-            "ManualSupertypeMismatch.kt",
-            25,
-            DiagFragments.MANUAL_SUPERTYPE_MISMATCH,
-        )
+        val output = fail()
+        listOf(25, 104).forEach { line ->
+            assertDiagnosticAt(
+                output,
+                "ManualSupertypeMismatch.kt",
+                line,
+                DiagFragments.MANUAL_SUPERTYPE_MISMATCH,
+                "MsWrong",
+            )
+        }
     }
 
     // docs/test/ケース04-診断.md DIA-48: 階層メンバー（末端）の Enumized<別型> でも MSM

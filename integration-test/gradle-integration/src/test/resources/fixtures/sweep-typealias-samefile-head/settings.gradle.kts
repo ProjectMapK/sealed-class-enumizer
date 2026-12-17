@@ -1,5 +1,4 @@
-// sweep-typealias-samefile-head フィクスチャ（手動 Enumized への typealias を、エイリアスが階層より
-// 先に解決されない配置＝同一ファイルに置いた形の観測。先に処理される配置は sweep-typealias-head）
+// 手動 Enumized への typealias を階層と同一ファイルに置いて生成 API を検証する
 pluginManagement {
     repositories {
         mavenLocal()

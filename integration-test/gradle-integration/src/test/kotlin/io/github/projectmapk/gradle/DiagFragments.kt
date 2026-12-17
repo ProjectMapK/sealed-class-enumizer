@@ -46,4 +46,5 @@ object DiagFragments {
     const val LANG_CANNOT_WEAKEN_ACCESS = "weaken"
     const val LANG_EXPOSED_RETURN_TYPE = "exposes"
     const val LANG_UNRESOLVED_REFERENCE = "Unresolved reference"
+    const val LANG_RECURSIVE_TYPEALIAS = "Recursive type alias in expansion"
 }

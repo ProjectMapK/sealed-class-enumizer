@@ -1,6 +1,7 @@
 package io.github.projectmapk.mpp.fixtures.kindaccessor
 
 import io.github.projectmapk.sealedClassEnumizer.Enumize
+import io.github.projectmapk.sealedClassEnumizer.Enumized
 
 // 参照不能 kind（private companion・private 外側クラスの末端・private トップレベル末端）が IR-only
 // アクセサ経由で entries に載ることを、全ターゲット（jvm / js / native / wasmJs / wasmWasi）で
@@ -12,7 +13,13 @@ import io.github.projectmapk.sealedClassEnumizer.Enumize
 sealed interface KaRoot {
     // 基底内ネストの public 末端（参照可能 = 直接参照）
     data object Visible : KaRoot
+
+    // KaHost を共有し、アクセサの返り値型が異なる独立の階層
+    @Enumize sealed interface Other : KaOtherBase
 }
+
+// 同一ファイルの生成型を含む別名を、klib の直列化・リンクまで通す
+typealias KaOtherBase = Enumized<KaRoot.Other.Enumish>
 
 // private companion（kind）→ 末端クラス内にネストした IR-only アクセサ経由で load
 class KaPrivComp(val v: Int) : KaRoot {
@@ -28,4 +35,15 @@ abstract class KaProtComp : KaRoot {
 // （interface メンバーは public / private のみ。nested object から private companion を intra-scope 参照する）
 interface KaIface : KaRoot {
     private companion object
+}
+
+// 同じクラスに複数のアクセサが生成される。末端名まで含めないと companion 同士も区別できない
+class KaHost {
+    private class First : KaRoot
+
+    private class Second : KaRoot
+
+    private object Third : KaRoot
+
+    private object Fourth : KaRoot.Other
 }

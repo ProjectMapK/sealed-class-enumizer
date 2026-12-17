@@ -3,9 +3,10 @@ package io.github.projectmapk.gradle
 import io.github.projectmapk.gradle.DiagAsserts.assertDiagnosticAt
 import io.github.projectmapk.gradle.DiagAsserts.assertDiagnosticInFile
 import io.github.projectmapk.gradle.DiagAsserts.assertFragmentAbsentAt
+import io.github.projectmapk.gradle.DiagAsserts.assertNoDiagnosticAt
 import kotlin.test.Test
 
-// 跨 module の負値診断（docs/test/ケース04-診断.md DIA-18/21/22/57）。
+// 跨 module の負値診断（docs/test/ケース04-診断.md DIA-18/21/22/43/57）。
 // diag-cross フィクスチャ（lib + app = 適用消費 + app2 = 未適用消費）を --continue の
 // 1 buildAndFail で束ね、適用側と未適用側の発火差をまとめて観測する
 class DiagCrossTest : DiagTestBase() {
@@ -33,6 +34,14 @@ class DiagCrossTest : DiagTestBase() {
         assertDiagnosticInFile(output, "Cross2.kt", DiagFragments.LANG_INCONSISTENT_TYPE_ARGS)
         assertFragmentAbsentAt(output, "Cross2.kt", DiagFragments.MULTIPLE_HIERARCHIES)
         assertFragmentAbsentAt(output, "Cross2.kt", DiagFragments.AMBIGUOUS_KIND)
+    }
+
+    // docs/test/ケース04-診断.md DIA-43: 別 module の default 実装だけが生成先で衝突する
+    @Test
+    fun inheritedBinaryDefaultConflictsButAbstractPropertyDoesNot() {
+        val output = fail()
+        assertDiagnosticAt(output, "Inherited.kt", 9, DiagFragments.MEMBER_CONFLICT, "label")
+        assertNoDiagnosticAt(output, "Inherited.kt", 11)
     }
 
     // docs/test/ケース04-診断.md DIA-57: 別 module の Rogue は言語 sealed 制約と MIOH の併発（適用側）
