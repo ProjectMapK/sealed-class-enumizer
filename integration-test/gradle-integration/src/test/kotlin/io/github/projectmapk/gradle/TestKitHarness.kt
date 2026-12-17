@@ -24,6 +24,8 @@ import org.gradle.testkit.runner.GradleRunner
 // 併せて全フィクスチャ共通のデーモン設定を gradle.properties へ追記する。
 // プラグイン一式はローカル Maven から依存指定で解決するため、親ビルドの composite 参照は持たない
 object TestKitHarness {
+    private const val COMMON_SETTINGS = "testkit.settings.gradle.kts"
+
     private val enumizerVersion: String = requiredSystemProperty("enumizer.version")
 
     private val kotlinVersion: String = requiredSystemProperty("enumizer.kotlinVersion")
@@ -90,6 +92,9 @@ object TestKitHarness {
                 }
             }
         }
+        fixturesRoot
+            .resolve(COMMON_SETTINGS)
+            .copyTo(projectDir.resolve(COMMON_SETTINGS), overwrite = true)
         appendDaemonSettings(projectDir)
     }
 

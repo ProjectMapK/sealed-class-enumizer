@@ -2,24 +2,13 @@
 // 追加方向 = v1（2 末端）でコンパイルした consumer を実行時のみ v2（3 末端）の jar と組み合わせる。
 // 削除方向 = v2 でコンパイルした consumer2 を実行時のみ v1 の jar と組み合わせる
 pluginManagement {
-    repositories {
-        mavenLocal()
-        gradlePluginPortal()
-        mavenCentral()
-    }
     plugins {
         kotlin("jvm") version "%%KOTLIN_VERSION%%"
         id("io.github.projectmapk.sealed-class-enumizer") version "%%ENUMIZER_VERSION%%"
     }
 }
 
-@Suppress("UnstableApiUsage")
-dependencyResolutionManagement {
-    repositories {
-        mavenLocal()
-        mavenCentral()
-    }
-}
+apply(from = "testkit.settings.gradle.kts")
 
 rootProject.name = "binary-swap"
 

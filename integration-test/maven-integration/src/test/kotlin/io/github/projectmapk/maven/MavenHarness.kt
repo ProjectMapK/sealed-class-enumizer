@@ -100,8 +100,6 @@ object MavenHarness {
                 "-B",
                 "-ntp",
                 // ローカルリポジトリはテスト専用の場所へ隔離する（docs/test/フィクスチャ構成.md §6）。
-                // 既定の ~/.m2/repository を使うと、Maven が取得する Gradle module metadata を伴わない
-                // 成果物がそこへ入り、mavenLocal() を宣言する TestKit フィクスチャの variant 解決を壊す
                 "-Dmaven.repo.local=$mavenLocalRepo",
             ) + arguments
         val process =

@@ -5,11 +5,6 @@ plugins {
     id("io.github.projectmapk.sealed-class-enumizer")
 }
 
-repositories {
-    mavenLocal()
-    mavenCentral()
-}
-
 dependencies { testImplementation(kotlin("test")) }
 
 tasks.test { useJUnitPlatform() }

@@ -6,11 +6,6 @@ plugins {
     id("io.github.projectmapk.sealed-class-enumizer")
 }
 
-repositories {
-    mavenLocal()
-    mavenCentral()
-}
-
 kotlin {
     jvmToolchain(17)
 

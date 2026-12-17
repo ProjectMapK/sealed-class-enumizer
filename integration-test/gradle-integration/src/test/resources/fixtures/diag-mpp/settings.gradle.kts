@@ -2,16 +2,13 @@
 // KMP jvm 単一ターゲットの fail モジュール（expect/actual 負値・cross-source-set）と
 // ok モジュール（platform 専用階層の非発火）を 1 フィクスチャへ束ねる
 pluginManagement {
-    repositories {
-        mavenLocal()
-        gradlePluginPortal()
-        mavenCentral()
-    }
     plugins {
         kotlin("multiplatform") version "%%KOTLIN_VERSION%%"
         id("io.github.projectmapk.sealed-class-enumizer") version "%%ENUMIZER_VERSION%%"
     }
 }
+
+apply(from = "testkit.settings.gradle.kts")
 
 rootProject.name = "diag-mpp"
 

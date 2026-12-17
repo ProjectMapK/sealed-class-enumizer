@@ -45,8 +45,7 @@ val enumizerOwnVersion: String =
 val enumizerKotlinVersion: String = libs.versions.kotlin.get()
 
 // Maven のローカルリポジトリはテスト専用の場所へ隔離する（docs/test/フィクスチャ構成.md §6）。
-// 既定の ~/.m2/repository を使うと、Maven が取得する Gradle module metadata を伴わない成果物が
-// そこへ入り、mavenLocal() を宣言する TestKit フィクスチャの variant 解決を壊す
+// Maven が取得する第三者依存を利用者の ~/.m2/repository へ混在させない
 val mavenLocalRepo = layout.buildDirectory.dir("maven-local-repo")
 
 // 本プラグインの成果物は publishToMavenLocal の出力（= ローカル Maven）を正とし、
