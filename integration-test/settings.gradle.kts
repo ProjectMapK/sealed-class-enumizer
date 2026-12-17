@@ -29,7 +29,7 @@ dependencyResolutionManagement {
         create("libs") {
             from(files("../gradle/libs.versions.toml"))
             // マイナー横断ビルド用の差し替え口（親ビルドと同じ -PkotlinVersionOverride を受ける。
-            // フィクスチャへは TestKitHarness の %%KOTLIN_VERSION%% 置換経由で伝播する）
+            // フィクスチャへは各 test タスクがカタログから読み取った版を渡す）
             val kotlinOverride = providers.gradleProperty("kotlinVersionOverride")
             if (kotlinOverride.isPresent) {
                 version("kotlin", kotlinOverride.get())

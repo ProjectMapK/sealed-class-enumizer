@@ -1,12 +1,5 @@
 // TestKit フィクスチャ: プラグイン一式をローカル Maven から解決する
-// （docs/test/フィクスチャ構成.md §4。%% プレースホルダは TestKitHarness が置換する）
-pluginManagement {
-    plugins {
-        kotlin("jvm") version "%%KOTLIN_VERSION%%"
-        id("io.github.projectmapk.sealed-class-enumizer") version "%%ENUMIZER_VERSION%%"
-    }
-}
-
+// （docs/test/フィクスチャ構成.md §4）
 apply(from = "testkit.settings.gradle.kts")
 
 rootProject.name = "ic-basic"
