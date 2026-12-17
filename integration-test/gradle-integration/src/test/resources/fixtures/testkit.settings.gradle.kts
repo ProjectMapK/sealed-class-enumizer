@@ -26,4 +26,12 @@ dependencyResolutionManagement {
         enumizerLocal()
         mavenCentral()
     }
+    versionCatalogs {
+        create("libs") {
+            library(
+                "runtimeApi",
+                "io.github.projectmapk:sealed-class-enumizer-runtime-api:$enumizerVersion",
+            )
+        }
+    }
 }

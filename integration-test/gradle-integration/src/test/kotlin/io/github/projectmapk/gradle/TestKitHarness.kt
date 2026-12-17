@@ -24,8 +24,6 @@ object TestKitHarness {
             "システムプロパティ $key が未設定（gradle-integration の test タスクが設定する）"
         }
 
-    private val enumizerVersion = requiredSystemProperty("enumizer.version")
-
     // 版とデーモン設定は全フィクスチャで共通。デーモン設定を揃えると、同じホームを使う
     // TestKit ビルドの間でデーモンが使い回される（docs/test/フィクスチャ構成.md §4）。
     // メタスペースは Gradle の既定（384m）では KGP を載せるのに不足するため引き上げる。
@@ -36,7 +34,7 @@ object TestKitHarness {
     private val commonProperties =
         listOf(
             "fixtureKotlinVersion=${requiredSystemProperty("enumizer.kotlinVersion")}",
-            "fixtureEnumizerVersion=$enumizerVersion",
+            "fixtureEnumizerVersion=${requiredSystemProperty("enumizer.version")}",
             "org.gradle.jvmargs=-Xmx${heapGb}g -XX:MaxMetaspaceSize=1g",
             "kotlin.daemon.jvmargs=-Xmx${heapGb}g",
             "org.gradle.workers.max=2",
@@ -97,7 +95,6 @@ object TestKitHarness {
         text
             .replace("\r\n", "\n")
             .replace("%%BUILD_CACHE_DIR%%", cacheDir.toString().replace('\\', '/'))
-            .replace("%%ENUMIZER_VERSION%%", enumizerVersion)
 
     private fun appendFixtureProperties(projectDir: Path) {
         val file = projectDir.resolve("gradle.properties").toFile()
