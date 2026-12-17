@@ -9,6 +9,7 @@ import io.github.projectmapk.sealedClassEnumizer.compiler.fir.EnumizePredicates
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.callableNameOrNull
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.enumizeHierarchyResolver
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.isGeneratedByEnumize
+import io.github.projectmapk.sealedClassEnumizer.compiler.fir.manuallyDeclaredNameOrNull
 import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
@@ -279,23 +280,14 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         base: FirRegularClassSymbol,
     ) {
         val symbol = declaration.symbol
-        val isObjectLeaf = symbol.classKind == ClassKind.OBJECT
-        val leafNames =
-            if (isObjectLeaf) {
-                setOf(
-                    EnumizeNames.LABEL,
-                    EnumizeNames.ENUMIZED_CLASS_PROPERTY,
-                    EnumizeNames.AS_ENUMISH,
-                )
-            } else {
-                setOf(EnumizeNames.AS_ENUMISH)
-            }
-        reportConflicts(declaration, leafNames, base)
-        if (isObjectLeaf) return
+        if (symbol.classKind == ClassKind.OBJECT) {
+            reportConflicts(declaration, EnumizeNames.LEAF_OBJECT_MEMBERS, base)
+            return
+        }
+        reportConflicts(declaration, EnumizeNames.LEAF_CLASS_MEMBERS, base)
         val companion = symbol.companionObjectSymbol ?: return
         if (companion.isGeneratedByEnumize) return
-        val kindNames = setOf(EnumizeNames.LABEL, EnumizeNames.ENUMIZED_CLASS_PROPERTY)
-        reportConflicts(companion.fir, kindNames, base)
+        reportConflicts(companion.fir, EnumizeNames.KIND_MEMBERS, base)
     }
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
@@ -305,8 +297,8 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         base: FirRegularClassSymbol,
     ) {
         for (member in declaration.declarations) {
-            val name = member.callableNameOrNull ?: continue
-            if (name !in names || member.symbol.isGeneratedByEnumize) continue
+            val name = member.manuallyDeclaredNameOrNull ?: continue
+            if (name !in names) continue
             reporter.reportOn(
                 member.source,
                 EnumizeErrors.ENUMIZE_MEMBER_CONFLICT,

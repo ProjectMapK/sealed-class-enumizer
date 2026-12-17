@@ -45,6 +45,12 @@ object EnumizeNames {
     val VALUE_PARAMETER: Name = Name.identifier("value")
     val TO_STRING: Name = Name.identifier("toString")
 
+    // 手動宣言と衝突しうる生成メンバー。宣言生成と衝突診断が同じ集合を使う。
+    // 末端 object は自身が kind も兼ねる（docs/コンパイラプラグイン設計01.md §5.3）
+    internal val KIND_MEMBERS = setOf(LABEL, ENUMIZED_CLASS_PROPERTY)
+    internal val LEAF_CLASS_MEMBERS = setOf(AS_ENUMISH)
+    internal val LEAF_OBJECT_MEMBERS = KIND_MEMBERS + LEAF_CLASS_MEMBERS
+
     // label カスタマイズの引数名（docs/概要.md §4）: @Enumize の labelCase。CLI オプション名
     // （EnumizeCommandLineProcessor）もこの定数から導出して同名に揃える。
     // @EnumishLabel の value は EnumishCompanion.valueOf の値引数と名前が一致しているだけの

@@ -119,22 +119,11 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
                 names += EnumizeNames.VALUE_OF_OR_NULL
             }
             is EnumizeGenerationRole.KindCompanion ->
-                names +=
-                    notManuallyDeclared(
-                        symbol,
-                        EnumizeNames.LABEL,
-                        EnumizeNames.ENUMIZED_CLASS_PROPERTY,
-                    )
+                names += notManuallyDeclared(symbol, EnumizeNames.KIND_MEMBERS)
             is EnumizeGenerationRole.LeafObject ->
-                names +=
-                    notManuallyDeclared(
-                        symbol,
-                        EnumizeNames.LABEL,
-                        EnumizeNames.ENUMIZED_CLASS_PROPERTY,
-                        EnumizeNames.AS_ENUMISH,
-                    )
+                names += notManuallyDeclared(symbol, EnumizeNames.LEAF_OBJECT_MEMBERS)
             is EnumizeGenerationRole.LeafClass ->
-                names += notManuallyDeclared(symbol, EnumizeNames.AS_ENUMISH)
+                names += notManuallyDeclared(symbol, EnumizeNames.LEAF_CLASS_MEMBERS)
             null -> Unit
         }
         return names
@@ -274,10 +263,13 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
         else setOf(EnumizeNames.ENUMISH_NAME)
 
     // ユーザーが同名メンバーを手動宣言している場合は生成しない（ENUMIZE_MEMBER_CONFLICT はチェッカーが報告）
-    private fun notManuallyDeclared(symbol: FirRegularClassSymbol, vararg names: Name): Set<Name> {
-        val declared =
-            symbol.fir.declarations.mapNotNullTo(LinkedHashSet()) { it.callableNameOrNull }
-        return names.filterNotTo(mutableSetOf()) { it in declared }
+    private fun notManuallyDeclared(symbol: FirRegularClassSymbol, names: Set<Name>): Set<Name> {
+        val remaining = names.toMutableSet()
+        for (member in symbol.fir.declarations) {
+            val name = member.manuallyDeclaredNameOrNull ?: continue
+            remaining.remove(name)
+        }
+        return remaining
     }
 
     // ---- 生成本体 ----
