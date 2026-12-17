@@ -20,7 +20,7 @@ dependencies {
     testImplementation(gradleTestKit())
 }
 
-// フィクスチャのプレースホルダ置換（TestKitHarness）へ渡す版。自版は親ビルドの gradle.properties、
+// フィクスチャの gradle.properties に渡す版。自版は親ビルドの gradle.properties、
 // Kotlin 版は共有カタログを正とする（docs/test/フィクスチャ構成.md §4）
 val enumizerOwnVersion: String =
     Properties()
