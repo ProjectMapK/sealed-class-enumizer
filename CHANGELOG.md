@@ -10,6 +10,8 @@ for what each part means.
 
 ## [Unreleased]
 
+## [2.5.0-0.1.5]
+
 ### Fixed
 
 - #117: Using a typealias for `Enumized<Base.Enumish>` as a supertype of an `@Enumize` base no
