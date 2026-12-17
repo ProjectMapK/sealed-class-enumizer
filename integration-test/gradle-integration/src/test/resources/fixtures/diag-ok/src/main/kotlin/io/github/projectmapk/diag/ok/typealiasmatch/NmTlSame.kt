@@ -11,3 +11,9 @@ typealias NmTlSameAlias = NmTlSameSi.Enumish
 sealed interface NmTlSameSi {
     data object L : NmTlSameSi, NmTlSameAlias
 }
+
+// ファイル名順で後に来る TypealiasAliases.kt の別名を基底の supertype に使う
+@Enumize
+sealed interface NmEarlierSi : NmLaterAlias {
+    object L : NmEarlierSi
+}

@@ -329,8 +329,6 @@ Label uniqueness within a hierarchy is enforced at compile time.
 
 - IntelliJ K2 mode shows generated declarations as unresolved by default — see
   [Setup](#intellij-idea) for the registry workaround.
-- A `typealias` that points to a generated `Enumish` cannot be used as the first supertype of the
-  `@Enumize` base (a language-side constraint; usage as a type argument or on leaves is fine).
 - `@Enumize` cannot be applied to `expect` / `actual` declarations.
 - `ordinal` / `Comparable` are not provided by design (see Usage notes).
 

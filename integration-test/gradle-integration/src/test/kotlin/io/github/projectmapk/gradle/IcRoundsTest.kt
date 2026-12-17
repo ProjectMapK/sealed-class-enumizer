@@ -7,10 +7,10 @@ import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Test
 
-// ラウンド境界と粒度（docs/test/ケース06-ビルド動態.md BLD-06・BLD-21・BLD-28〜31・BLD-45）。
+// ラウンド境界と粒度（docs/test/ケース06-ビルド動態.md BLD-06・BLD-21・BLD-28〜31・BLD-45・BLD-54）。
 // ic-rounds（フラット末端 + 多段中間チェーン + 空⇔非空遷移）と ic-kind-accessor
 // （参照不能 kind 3 態様の IR-only アクセサ）と ic-scope-tracking
-// （候補判定のスコープ解決を変える跨ファイル編集）を担う
+// （候補判定のスコープ解決を変える跨ファイル編集）、基底の別名を介した継承を担う
 class IcRoundsTest {
     private val siFile = "src/main/kotlin/io/github/projectmapk/icrounds/Si.kt"
     private val leafAFile = "src/main/kotlin/io/github/projectmapk/icrounds/LeafA.kt"
@@ -324,6 +324,73 @@ class IcRoundsTest {
         TestKitHarness.writeFile(dir, scNameFile, scNameSource)
         assertEquals(scopeOut, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
         assertEquals(digests0, IcTestSupport.classDigests(dir))
+    }
+
+    // docs/test/ケース04-診断.md DIA-52・docs/test/ケース06-ビルド動態.md BLD-54。
+    // 生成 Enumish を含む別名と protected コンストラクタを呼ぶ別名を同時に解決する
+    @Test
+    fun typealiasedSupertypesMatchCleanBuildAcrossEdits() {
+        val dir = IcTestSupport.prepare("sweep-typealias-samefile-head", "icta-")
+        val pkg = "io.github.projectmapk.sweep.tasfhead"
+        val path = pkg.replace('.', '/')
+        val src = "src/main/kotlin/$path"
+        val base = "$src/SwSfSi.kt"
+        val aliases = "$src/ZAlias.kt"
+        val extra = "$src/Extra.kt"
+        val control = "$path/Untouched.class"
+        val original = IcTestSupport.readFile(dir, base)
+        val head = "typealias SwSfAlias = Enumized<SwSfSi.Enumish>"
+        val ctor = "typealias SwCtor = SwRoot<String>"
+        val imports =
+            "package $pkg\n\nimport io.github.projectmapk.sealedClassEnumizer.Enumized\n\n"
+
+        fun run(project: Path, argument: String, entries: String): Map<String, String> {
+            val result = TestKitHarness.build(project, "runMain", "--no-build-cache")
+            assertEquals(TaskOutcome.SUCCESS, result.task(":compileKotlin")?.outcome)
+            assertEquals(
+                listOf("ARG=java.lang.$argument", "ENTRIES=$entries"),
+                IcTestSupport.outLines(result),
+            )
+            return IcTestSupport.classDigests(project)
+        }
+
+        val baseline = run(dir, "String", "SwLeaf")
+        val untouched = IcTestSupport.classTimes(dir).getValue(control)
+
+        // clean ビルドのために編集側の IC 履歴を消さない。別ディレクトリへ入力だけを複製する
+        fun verifyEdit(argument: String, entries: String) {
+            val incremental = run(dir, argument, entries)
+            assertEquals(untouched, IcTestSupport.classTimes(dir).getValue(control))
+            val clean = IcTestSupport.emptyDir("ictac-")
+            IcTestSupport.copyForRelocation(dir, clean)
+            assertEquals(run(clean, argument, entries), incremental)
+        }
+
+        TestKitHarness.replaceInFile(dir, base, ctor, "typealias SwCtor = SwRoot<Int>")
+        verifyEdit("Integer", "SwLeaf")
+
+        // 宣言を処理順が後のファイルへ移す。以降は基底・末端のソースを編集しない
+        TestKitHarness.writeFile(dir, base, original.replace(head, "").replace(ctor, ""))
+        val direct = "$imports$head\n$ctor\n"
+        TestKitHarness.writeFile(dir, aliases, direct)
+        verifyEdit("String", "SwLeaf")
+
+        val indirect =
+            imports +
+                "typealias SwSfAlias = Via\ntypealias Via = Enumized<SwSfSi.Enumish>\n" +
+                "typealias SwCtor = SwRoot<Long>\n"
+        TestKitHarness.writeFile(dir, aliases, indirect)
+        verifyEdit("Long", "SwLeaf")
+        TestKitHarness.writeFile(dir, extra, "package $pkg\n\nclass Extra : SwCtor()\n")
+        verifyEdit("Long", "Extra,SwLeaf")
+        TestKitHarness.writeFile(dir, aliases, direct)
+        verifyEdit("String", "Extra,SwLeaf")
+
+        TestKitHarness.deleteFile(dir, extra)
+        TestKitHarness.deleteFile(dir, aliases)
+        TestKitHarness.writeFile(dir, base, original)
+        assertEquals(baseline, run(dir, "String", "SwLeaf"))
+        assertEquals(untouched, IcTestSupport.classTimes(dir).getValue(control))
     }
 
     // docs/test/ケース06-ビルド動態.md BLD-06: アクセサ込み生成物の clean / UP-TO-DATE / from-cache

@@ -10,7 +10,6 @@ import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.FirImport
 import org.jetbrains.kotlin.fir.extensions.predicateBasedProvider
-import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.resolve.providers.firProvider
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
@@ -72,38 +71,34 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
         symbol.fir.annotations.any { annotation ->
             annotation.annotationTypeRef
                 .coneTypeSafe<ConeClassLikeType>()
-                ?.fullyExpandedType(session)
-                ?.classId == EnumizeNames.ENUMIZE_ANNOTATION_CLASS_ID
+                ?.let(::expandedClassId) == EnumizeNames.ENUMIZE_ANNOTATION_CLASS_ID
         }
 
     fun isRawSealed(symbol: FirRegularClassSymbol): Boolean =
         symbol.rawStatus.modality == Modality.SEALED
 
     fun supertypeClassSymbols(classSymbol: FirRegularClassSymbol): List<FirRegularClassSymbol> =
-        classSymbol.fir.superTypeRefs.mapNotNull { resolveSupertypeRef(it, classSymbol) }
+        classSymbol.fir.superTypeRefs.mapNotNull { ref ->
+            classLikeSymbol(referencedClassId(ref, classSymbol))?.expandAliases()
+        }
 
-    fun resolveClassSymbol(classId: ClassId?): FirRegularClassSymbol? {
+    fun resolveClassSymbol(classId: ClassId?): FirRegularClassSymbol? =
+        classLikeSymbol(classId) as? FirRegularClassSymbol
+
+    private fun classLikeSymbol(classId: ClassId?): FirClassLikeSymbol<*>? {
         if (classId == null || classId.isLocal) return null
-        return session.symbolProvider.getClassLikeSymbolByClassId(classId) as? FirRegularClassSymbol
+        return session.symbolProvider.getClassLikeSymbolByClassId(classId)
     }
 
-    // 解決済み型の照合は typealias を展開してから行う（型の同一性は表記に依らない）。
-    // 型引数まで見る照合は展開後の型そのものを要するため、ClassId だけを取る入口と分ける
-    fun expandedType(coneType: ConeKotlinType): ConeKotlinType = coneType.fullyExpandedType(session)
-
-    // 解決済み型の展開はエイリアス自身の解決状況に依存し、エイリアスと階層が同一ファイルにある場合など
-    // 展開が届かないことがある。頭の ClassId だけで足りる照合は、その場合に
-    // raw 追跡（エイリアス自身のスコープでの名前解決）へ落として展開する
+    // 生成型自身のシンボルがまだ無くても、別名を介さない参照は ClassId だけで照合できる
     fun expandedClassId(coneType: ConeKotlinType): ClassId? {
-        val classId = expandedType(coneType).classId ?: return null
-        val symbol =
-            session.symbolProvider.getClassLikeSymbolByClassId(classId) as? FirTypeAliasSymbol
-                ?: return classId
-        return resolveAliasExpansion(symbol, LinkedHashSet())?.classId
+        val classId = coneType.classId ?: return null
+        val symbol = classLikeSymbol(classId) ?: return classId
+        return symbol.expandAliases()?.classId
     }
 
     fun resolveExpandedClassSymbol(coneType: ConeKotlinType): FirRegularClassSymbol? =
-        resolveClassSymbol(expandedClassId(coneType))
+        classLikeSymbol(coneType.classId)?.expandAliases()
 
     // sealed 連鎖のみを上向きに辿り、最初に到達した @Enumize 基底を返す。
     // 基底の無い部分木は visited で記録して再訪しない（見つかった時点で即座に返るため、
@@ -134,50 +129,30 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
         }
     }
 
-    private fun resolveSupertypeRef(
+    // supertype と別名の展開先を同じ規則で読む。未解決の参照は宣言位置のスコープで解決する
+    private fun referencedClassId(
         typeRef: FirTypeRef,
         useSite: FirClassLikeSymbol<*>,
-    ): FirRegularClassSymbol? =
+    ): ClassId? =
         when (typeRef) {
-            is FirResolvedTypeRef -> resolveExpandedClassSymbol(typeRef.coneType)
-            is FirUserTypeRef -> resolveUserTypeRef(typeRef, useSite)
+            is FirResolvedTypeRef -> typeRef.coneType.classId
+            is FirUserTypeRef -> userTypeRefClassId(typeRef, useSite)
             else -> null
         }
 
-    private fun resolveUserTypeRef(
-        typeRef: FirUserTypeRef,
-        useSite: FirClassLikeSymbol<*>,
-    ): FirRegularClassSymbol? {
-        val classId = userTypeRefClassId(typeRef, useSite) ?: return null
-        if (classId.isLocal) return null
-        return when (val symbol = session.symbolProvider.getClassLikeSymbolByClassId(classId)) {
-            is FirRegularClassSymbol -> symbol
-            is FirTypeAliasSymbol -> resolveAliasExpansion(symbol, LinkedHashSet())
-            else -> null
+    // SUPER_TYPES 中は解決済みの ref でも、参照先の typealias 自身は未解決のことがある。
+    // fullyExpandedType を呼ぶと未展開の結果が型にキャッシュされ、コンストラクタの可視性検査や
+    // IR 生成まで残るため、ここでは宣言だけを辿る
+    private fun FirClassLikeSymbol<*>.expandAliases(): FirRegularClassSymbol? {
+        if (this is FirRegularClassSymbol) return this
+        val visited = mutableSetOf<ClassId>()
+        var current: FirClassLikeSymbol<*> = this
+        while (current is FirTypeAliasSymbol) {
+            if (!visited.add(current.classId)) return null
+            val target = referencedClassId(current.fir.expandedTypeRef, current)
+            current = classLikeSymbol(target) ?: return null
         }
-    }
-
-    // typealias の展開先を raw のまま辿る。expandedTypeRef が未解決（FirUserTypeRef）の場合は、
-    // typealias がトップレベル限定である言語規則により、エイリアス自身のファイル・パッケージを
-    // 文脈として同じスコープ規則で解決する
-    private fun resolveAliasExpansion(
-        alias: FirTypeAliasSymbol,
-        visitedAliases: MutableSet<ClassId>,
-    ): FirRegularClassSymbol? {
-        if (!visitedAliases.add(alias.classId)) return null
-        return when (val expanded = alias.fir.expandedTypeRef) {
-            is FirResolvedTypeRef -> resolveExpandedClassSymbol(expanded.coneType)
-            is FirUserTypeRef -> {
-                val classId = userTypeRefClassId(expanded, alias) ?: return null
-                if (classId.isLocal) return null
-                when (val symbol = session.symbolProvider.getClassLikeSymbolByClassId(classId)) {
-                    is FirRegularClassSymbol -> symbol
-                    is FirTypeAliasSymbol -> resolveAliasExpansion(symbol, visitedAliases)
-                    else -> null
-                }
-            }
-            else -> null
-        }
+        return current as? FirRegularClassSymbol
     }
 
     // 先頭の名前をスコープ順に解決し、残りをネスト分類子として畳む。ファイルの import は 1 度だけ引いて
@@ -322,6 +297,5 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
         }
     }
 
-    private fun resolvesToClassLike(classId: ClassId): Boolean =
-        !classId.isLocal && session.symbolProvider.getClassLikeSymbolByClassId(classId) != null
+    private fun resolvesToClassLike(classId: ClassId): Boolean = classLikeSymbol(classId) != null
 }

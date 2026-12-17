@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 
 // 実挙動固定 4 態様（docs/test/ケース04-診断.md DIA-66〜69）。
 // 各メソッドは実測で確定した挙動を回帰ゲートとして固定する
-// （probe-* フィクスチャは 1 態様 1 フィクスチャ。ICE 等の既知の制限は docs/test/保留.md §2）
+// （probe-* フィクスチャは 1 態様 1 フィクスチャ）
 class ProbeGateTest : DiagTestBase() {
     // docs/test/ケース04-診断.md DIA-66: companion 無し末端 class の非 companion ネスト宣言
     // object Companion は自動生成 companion と言語の再宣言衝突（Conflicting declarations）になり
