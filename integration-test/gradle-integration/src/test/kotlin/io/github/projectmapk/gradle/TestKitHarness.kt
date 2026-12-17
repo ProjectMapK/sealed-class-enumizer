@@ -2,13 +2,11 @@ package io.github.projectmapk.gradle
 
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.copyTo
 import kotlin.io.path.createDirectories
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
-import kotlin.io.path.relativeTo
 import kotlin.io.path.writeText
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
@@ -64,22 +62,7 @@ object TestKitHarness {
     fun prepareFixture(name: String, projectDir: Path) {
         val source = fixturesRoot.resolve(name)
         require(source.isDirectory()) { "フィクスチャ $name が存在しない: $source" }
-        Files.walk(source).use { paths ->
-            paths.forEach { path ->
-                val target = projectDir.resolve(path.relativeTo(source).toString())
-                when {
-                    path.isDirectory() -> target.createDirectories()
-                    isTextFile(path) -> {
-                        target.parent.createDirectories()
-                        target.writeText(path.readText().replace("\r\n", "\n"))
-                    }
-                    else -> {
-                        target.parent.createDirectories()
-                        path.copyTo(target, StandardCopyOption.REPLACE_EXISTING)
-                    }
-                }
-            }
-        }
+        source.toFile().copyRecursively(projectDir.toFile(), overwrite = true)
         fixturesRoot
             .resolve(COMMON_SETTINGS)
             .copyTo(projectDir.resolve(COMMON_SETTINGS), overwrite = true)
@@ -94,15 +77,6 @@ object TestKitHarness {
         val file = projectDir.resolve("gradle.properties").toFile()
         val separator = if (file.exists()) "\n" else ""
         file.appendText(properties.joinToString("\n", prefix = separator, postfix = "\n"))
-    }
-
-    private fun isTextFile(path: Path): Boolean {
-        val name = path.fileName.toString()
-        return name.endsWith(".kts") ||
-            name.endsWith(".kt") ||
-            name.endsWith(".properties") ||
-            name.endsWith(".java") ||
-            name.endsWith(".txt")
     }
 
     fun build(projectDir: Path, vararg arguments: String): BuildResult =
