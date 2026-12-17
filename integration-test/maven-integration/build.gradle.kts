@@ -35,7 +35,7 @@ val unpackMaven =
         into(mavenDistRoot)
     }
 
-// フィクスチャのプレースホルダ置換（MavenHarness）へ渡す版。自版は親ビルドの gradle.properties、
+// フィクスチャの POM に渡す版。自版は親ビルドの gradle.properties、
 // Kotlin 版は共有カタログを正とする（docs/test/フィクスチャ構成.md §6）
 val enumizerOwnVersion: String =
     Properties()

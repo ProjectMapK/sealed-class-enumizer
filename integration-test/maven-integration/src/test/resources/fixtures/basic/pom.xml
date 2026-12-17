@@ -16,8 +16,6 @@
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <kotlin.version>%%KOTLIN_VERSION%%</kotlin.version>
-    <enumizer.version>%%ENUMIZER_VERSION%%</enumizer.version>
     <maven.compiler.release>17</maven.compiler.release>
   </properties>
 
