@@ -9,6 +9,7 @@ import io.github.projectmapk.sealedClassEnumizer.compiler.fir.EnumizePredicates
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.callableNameOrNull
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.enumizeHierarchyResolver
 import io.github.projectmapk.sealedClassEnumizer.compiler.fir.isGeneratedByEnumize
+import io.github.projectmapk.sealedClassEnumizer.compiler.fir.manuallyDeclaredNameOrNull
 import org.jetbrains.kotlin.KtSourceElement
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
@@ -106,19 +107,10 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         if (declaration.isActual) {
             reporter.reportOn(declaration.source, EnumizeErrors.ENUMIZE_ON_ACTUAL)
         }
-        checkReservedNestedName(declaration)
+        userDeclaredNestedEnumish(symbol)?.let {
+            reporter.reportOn(it.source, EnumizeErrors.ENUMIZE_RESERVED_NAME_CLASH)
+        }
         checkEnumizedSupertypes(symbol, symbol)
-    }
-
-    context(context: CheckerContext, reporter: DiagnosticReporter)
-    private fun EnumizeHierarchyResolver.checkReservedNestedName(declaration: FirRegularClass) {
-        val userEnumish =
-            declaration.declarations.firstOrNull { nested ->
-                nested is FirRegularClass &&
-                    nested.name == EnumizeNames.ENUMISH_NAME &&
-                    !nested.symbol.isGeneratedByEnumize
-            } ?: return
-        reporter.reportOn(userEnumish.source, EnumizeErrors.ENUMIZE_RESERVED_NAME_CLASH)
     }
 
     // 宣言ごとの直接継承は当該 supertype の位置へ報告する。基底への注入は間接継承でも
@@ -243,12 +235,14 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         base: FirRegularClassSymbol,
     ) {
         val symbol = declaration.symbol
-        val others = leavesSharingLabel(symbol, base)
+        // IC ラウンドによっては基底の継承者一覧に検査中の末端がまだ載っていない
+        val label = labelOf(symbol, base)
+        val others = leavesWithLabel(base, label).filterNot { it.classId == symbol.classId }
         if (others.isEmpty()) return
         reporter.reportOn(
             declaration.source,
             EnumizeErrors.ENUMIZE_LABEL_CLASH,
-            labelOf(symbol, base),
+            label,
             others.joinToString(separator = ", ") { it.classId.asFqNameString() },
         )
     }
@@ -288,23 +282,14 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         base: FirRegularClassSymbol,
     ) {
         val symbol = declaration.symbol
-        val isObjectLeaf = symbol.classKind == ClassKind.OBJECT
-        val leafNames =
-            if (isObjectLeaf) {
-                setOf(
-                    EnumizeNames.LABEL,
-                    EnumizeNames.ENUMIZED_CLASS_PROPERTY,
-                    EnumizeNames.AS_ENUMISH,
-                )
-            } else {
-                setOf(EnumizeNames.AS_ENUMISH)
-            }
-        reportConflicts(declaration, leafNames, base)
-        if (isObjectLeaf) return
+        if (symbol.classKind == ClassKind.OBJECT) {
+            reportConflicts(declaration, EnumizeNames.LEAF_OBJECT_MEMBERS, base)
+            return
+        }
+        reportConflicts(declaration, EnumizeNames.LEAF_CLASS_MEMBERS, base)
         val companion = symbol.companionObjectSymbol ?: return
         if (companion.isGeneratedByEnumize) return
-        val kindNames = setOf(EnumizeNames.LABEL, EnumizeNames.ENUMIZED_CLASS_PROPERTY)
-        reportConflicts(companion.fir, kindNames, base)
+        reportConflicts(companion.fir, EnumizeNames.KIND_MEMBERS, base)
     }
 
     context(context: CheckerContext, reporter: DiagnosticReporter)
@@ -314,8 +299,8 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         base: FirRegularClassSymbol,
     ) {
         for (member in declaration.declarations) {
-            val name = member.callableNameOrNull ?: continue
-            if (name !in names || member.symbol.isGeneratedByEnumize) continue
+            val name = member.manuallyDeclaredNameOrNull ?: continue
+            if (name !in names) continue
             reporter.reportOn(
                 member.source,
                 EnumizeErrors.ENUMIZE_MEMBER_CONFLICT,

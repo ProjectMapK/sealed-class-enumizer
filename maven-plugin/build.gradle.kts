@@ -33,44 +33,6 @@ mavenPublishing {
     configure(KotlinJvm(javadocJar = JavadocJar.Empty()))
 }
 
-// SealedClassEnumizerCoordinates はビルドの値（version / Kotlin 版 / コンパイラプラグイン ID）から生成し、
-// ソース側での手動同期を持たない（gradle-plugin と同じ方式）
-val coordinatesDir = layout.buildDirectory.dir("generated/sources/coordinates/kotlin")
+apply(from = rootProject.file("build-tool-common/build-tool-plugin.gradle.kts"))
 
-val generateCoordinates =
-    tasks.register("generateCoordinates") {
-        val version = project.version.toString()
-        val kotlinVersion = libs.versions.kotlin.get()
-        val compilerPluginId = providers.gradleProperty("compilerPluginId").get()
-        val outputDir = coordinatesDir
-        inputs.property("version", version)
-        inputs.property("kotlinVersion", kotlinVersion)
-        inputs.property("compilerPluginId", compilerPluginId)
-        outputs.dir(outputDir)
-        doLast {
-            val file =
-                outputDir
-                    .get()
-                    .file(
-                        "io/github/projectmapk/sealedClassEnumizer/maven/SealedClassEnumizerCoordinates.kt",
-                    )
-                    .asFile
-            file.parentFile.mkdirs()
-            file.writeText(
-                """
-                |// generateCoordinates タスクが生成するファイル（手動編集しない）。
-                |// 値の正はビルド側（version / Kotlin 版 / コンパイラプラグイン ID）にある
-                |package io.github.projectmapk.sealedClassEnumizer.maven
-                |
-                |internal object SealedClassEnumizerCoordinates {
-                |    const val VERSION: String = "$version"
-                |    const val KOTLIN_VERSION: String = "$kotlinVersion"
-                |    const val COMPILER_PLUGIN_ID: String = "$compilerPluginId"
-                |}
-                |"""
-                    .trimMargin(),
-            )
-        }
-    }
-
-kotlin.sourceSets.getByName("main").kotlin.srcDir(generateCoordinates)
+kotlin.sourceSets.getByName("main").kotlin.srcDir(tasks.named("generateCoordinates"))

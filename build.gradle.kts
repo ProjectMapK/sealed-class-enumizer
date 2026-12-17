@@ -1,4 +1,5 @@
 import com.ncorti.ktfmt.gradle.KtfmtPlugin
+import com.ncorti.ktfmt.gradle.tasks.KtfmtBaseTask
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.plugins.signing.SigningExtension
 
@@ -248,9 +249,12 @@ allprojects {
     ktfmt { kotlinLangStyle() }
 }
 
-// ktfmt はプロジェクト毎にタスクを登録するため、ルートを指定した :ktfmtFormat / :ktfmtCheck が
-// 対象とするのはルート直下の *.kts に限られる。ルートのタスクを集約点として各サブプロジェクトへ束ね、
-// ルート指定でルートビルド全体が対象になるようにする
+// ビルドツール共通の生成元は独立したモジュールではないため、ルートで一度だけ整形・検査する
+tasks.withType<KtfmtBaseTask>().configureEach {
+    source(fileTree("build-tool-common") { include("*.gradle.kts", "src/main/kotlin/*.kt") })
+}
+
+// ktfmt はプロジェクト毎にタスクを登録するため、ルートのタスクを集約点として各サブプロジェクトへ束ねる
 listOf("ktfmtFormat", "ktfmtCheck").forEach { taskName ->
     tasks.named(taskName) { dependsOn(subprojects.map { "${it.path}:$taskName" }) }
 }

@@ -20,10 +20,13 @@ sealed interface OkR {
     data object L : OkR
 }
 
-// 別名のネスト分類子（Enumish でない）
+// 基底直下でも名前が異なる分類子と、さらに内側の同名の分類子は生成と干渉しない
 @Enumize
 sealed interface OkRn {
-    class EnumishLike
+    typealias Other = String
+    class EnumishLike {
+        typealias Enumish = String
+    }
 
     data object L : OkRn
 }

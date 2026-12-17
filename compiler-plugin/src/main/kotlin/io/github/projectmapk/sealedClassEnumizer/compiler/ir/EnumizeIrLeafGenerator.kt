@@ -93,8 +93,9 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
             ctx.prepareGeneratedGetter(kind, EnumizeNames.ENUMIZED_CLASS_PROPERTY) ?: return
         val leaf = leafOf(enumizedClassGetter)
         fillEnumizedClass(enumizedClassGetter, leaf)
-        fillLabel(kind, leaf)
-        generateToStringIfNeeded(kind)
+        val labelGetter = ctx.prepareGeneratedGetter(kind, EnumizeNames.LABEL) ?: return
+        fillLabel(labelGetter, leaf)
+        generateToStringIfNeeded(kind, labelGetter)
     }
 
     private fun leafOf(enumizedClassGetter: IrSimpleFunction): IrClass {
@@ -123,27 +124,19 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
             }
     }
 
-    private fun fillLabel(kind: IrClass, leaf: IrClass) {
-        val getter = ctx.prepareGeneratedGetter(kind, EnumizeNames.LABEL) ?: return
+    private fun fillLabel(getter: IrSimpleFunction, leaf: IrClass) {
         val label = labelOf(leaf)
         getter.body = ctx.builder(getter.symbol).run { irBlockBody { +irReturn(irString(label)) } }
     }
 
     // ---- 最終 label の決定 ----
 
-    // FIR チェッカー側（EnumizeHierarchyResolver.labelOf）と同じ規則（docs/概要.md §4）を IR 上で
-    // 再計算する。両者の結果は一致していなければならない
-    private fun labelOf(leaf: IrClass): String =
-        explicitLabelOf(leaf) ?: labelCaseOf(leaf).convert(leaf.name.asString())
-
-    // 空白のみの値は ENUMIZE_INVALID_LABEL の対象であり、label の決定上は無指定と同じ扱いへ倒す
-    // （FIR 側 EnumizeHierarchyResolver.explicitLabelOf と同一の規則）
-    private fun explicitLabelOf(leaf: IrClass): String? =
-        leaf
-            .getAnnotation(EnumizeNames.ENUMISH_LABEL_ANNOTATION_FQ_NAME)
-            ?.let { annotationArgument(it, EnumizeNames.VALUE_PARAMETER) }
-            ?.let { (it as? IrConst)?.value as? String }
-            ?.takeUnless { it.isBlank() }
+    private fun labelOf(leaf: IrClass): String {
+        val annotation = leaf.getAnnotation(EnumizeNames.ENUMISH_LABEL_ANNOTATION_FQ_NAME)
+        val argument = annotation?.let { annotationArgument(it, EnumizeNames.VALUE_PARAMETER) }
+        val explicitLabel = (argument as? IrConst)?.value as? String
+        return EnumizeLabelCase.labelOf(leaf.name.asString(), explicitLabel) { labelCaseOf(leaf) }
+    }
 
     // 基底は末端の supertype 閉包から探す — 末端は基底に依存するため、基底が IC ラウンドに
     // 同席しなくても逆直列化された宣言（アノテーション込み）へ到達できる
@@ -160,8 +153,7 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
             annotation
                 ?.let { annotationArgument(it, EnumizeNames.LABEL_CASE_PARAMETER) }
                 ?.let { (it as? IrGetEnumValue)?.symbol?.owner?.name }
-        return entryName?.let { EnumizeLabelCase.fromNameOrNull(it.asString()) }
-            ?: ctx.defaultLabelCase
+        return EnumizeLabelCase.resolve(entryName?.asString(), ctx.defaultLabelCase)
     }
 
     // 末端から supertype を上向きに辿り、@Enumize の付いたクラスを探す。複数基底への所属は
@@ -189,17 +181,15 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
 
     // ---- kind の toString（IR-only・宣言ごと生成。docs/コンパイラプラグイン設計02.md §5.3） ----
 
-    private fun generateToStringIfNeeded(kind: IrClass) {
+    private fun generateToStringIfNeeded(kind: IrClass, labelGetter: IrSimpleFunction) {
         val toStrings =
             kind.declarations.filterIsInstance<IrSimpleFunction>().filter(::isPlainToString)
         // kind 自身の手動宣言・data object の言語合成（fake でない宣言）があれば生成しない（原則 1）
         if (toStrings.any { !it.isFakeOverride }) return
         // 継承経路上の最も派生側の toString が Any 以外の具象実装なら生成しない（原則 1）
         if (findInheritedConcreteToString(kind) != null) return
-        val labelGetter = ctx.prepareGeneratedGetter(kind, EnumizeNames.LABEL) ?: return
-        val fakeOverrides = toStrings.filter { it.isFakeOverride }
-        val overridden = fakeOverrides.firstOrNull()?.overriddenSymbols ?: listOf(ctx.anyToString)
-        kind.declarations.removeAll(fakeOverrides)
+        val overridden = toStrings.firstOrNull()?.overriddenSymbols ?: listOf(ctx.anyToString)
+        kind.declarations.removeAll(toStrings)
         val function =
             kind.addFunction(
                 name = EnumizeNames.TO_STRING.asString(),

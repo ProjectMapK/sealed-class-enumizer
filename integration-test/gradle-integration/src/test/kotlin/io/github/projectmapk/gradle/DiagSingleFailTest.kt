@@ -3,6 +3,7 @@ package io.github.projectmapk.gradle
 import io.github.projectmapk.gradle.DiagAsserts.assertDiagnosticAt
 import io.github.projectmapk.gradle.DiagAsserts.assertDiagnosticInFile
 import io.github.projectmapk.gradle.DiagAsserts.assertFragmentAbsentAt
+import io.github.projectmapk.gradle.DiagAsserts.assertNoDiagnosticAt
 import kotlin.test.Test
 
 // 単一モジュールの発火系・言語委譲を diag-fail フィクスチャの 1 buildAndFail で全件検証する
@@ -445,18 +446,18 @@ class DiagSingleFailTest : DiagTestBase() {
         )
     }
 
-    // docs/test/ケース04-診断.md DIA-54: 既存ネスト Enumish（class / object / interface / 末端兼用）で RNC
+    // docs/test/ケース04-診断.md DIA-54: typealias を含む既存のネスト分類子 Enumish で RNC
     @Test
     fun existingNestedEnumishClashes() {
         val output = fail()
-        listOf(10, 15, 20, 25).forEach { line ->
-            assertDiagnosticAt(
-                output,
-                "ReservedNameClash.kt",
-                line,
-                DiagFragments.RESERVED_NAME_CLASH,
-            )
+        val file = "ReservedNameClash.kt"
+        listOf(10, 15, 20, 25, 30).forEach { line ->
+            assertDiagnosticAt(output, file, line, DiagFragments.RESERVED_NAME_CLASH)
         }
+        // 分類子の重複生成と、基底・末端への誤注入による二次診断がないことも確かめる
+        assertFragmentAbsentAt(output, file, DiagFragments.LANG_CONFLICTING_DECLARATIONS)
+        assertFragmentAbsentAt(output, file, DiagFragments.MANUAL_SUPERTYPE_MISMATCH)
+        for (line in 33..35) assertNoDiagnosticAt(output, file, line)
     }
 
     // docs/test/ケース04-診断.md DIA-56: 階層外の生成 Enumish 直接実装（object・class + Enumized 併記・

@@ -14,24 +14,11 @@ import org.jetbrains.kotlin.gradle.plugin.SubpluginOption
 class SealedClassEnumizerGradlePlugin : KotlinCompilerPluginSupportPlugin {
     override fun apply(target: Project) {
         target.extensions.create("sealedClassEnumizer", SealedClassEnumizerExtension::class.java)
-        // 対応外の Kotlin への適用は警告のみとする（サポートは KOTLIN_VERSION と同一マイナー。
-        // 非互換の実害はコンパイル時に顕在化するため、原因を示す警告に留めてエラーにはしない）
         target.plugins.withType(KotlinBasePlugin::class.java).configureEach { kotlinPlugin ->
-            warnIfUnsupportedKotlin(target, kotlinPlugin.pluginVersion)
+            KotlinVersionSupport.warningFor(kotlinPlugin.pluginVersion, target.path)?.let {
+                target.logger.warn(it)
+            }
         }
-    }
-
-    private fun warnIfUnsupportedKotlin(project: Project, appliedKotlinVersion: String) {
-        val supported = SealedClassEnumizerCoordinates.KOTLIN_VERSION
-        if (KotlinVersionSupport.isSupported(appliedKotlinVersion, supported)) {
-            return
-        }
-        project.logger.warn(
-            "sealed-class-enumizer ${SealedClassEnumizerCoordinates.VERSION} targets Kotlin " +
-                "$supported and is not verified against Kotlin $appliedKotlinVersion applied to " +
-                "${project.path}. Compilation may fail; use the plugin version matching your " +
-                "Kotlin version.",
-        )
     }
 
     override fun isApplicable(kotlinCompilation: KotlinCompilation<*>): Boolean = true
@@ -49,29 +36,24 @@ class SealedClassEnumizerGradlePlugin : KotlinCompilerPluginSupportPlugin {
         kotlinCompilation: KotlinCompilation<*>,
     ): Provider<List<SubpluginOption>> {
         val project = kotlinCompilation.target.project
-        addRuntimeDependencyIfEnabled(project, kotlinCompilation)
+        val extension = project.extensions.getByType(SealedClassEnumizerExtension::class.java)
+        if (extension.addRuntimeDependency.get()) {
+            addRuntimeDependency(kotlinCompilation)
+        }
         // プロジェクト既定の label ケースを常に具体値で渡す（convention 込み。docs/概要.md §4）。
         // キーはコンパイラプラグインの EnumizeCommandLineProcessor.LABEL_CASE_OPTION_NAME と
         // 一致していなければならない
-        val extension = project.extensions.getByType(SealedClassEnumizerExtension::class.java)
-        return project.provider {
+        return extension.labelCase.map { labelCase ->
             listOf(
                 SubpluginOption(
                     key = LABEL_CASE_OPTION_NAME,
-                    value = extension.labelCase.get().name,
+                    value = labelCase.name,
                 ),
             )
         }
     }
 
-    private fun addRuntimeDependencyIfEnabled(
-        project: Project,
-        kotlinCompilation: KotlinCompilation<*>,
-    ) {
-        val extension = project.extensions.getByType(SealedClassEnumizerExtension::class.java)
-        if (!extension.addRuntimeDependency.get()) {
-            return
-        }
+    private fun addRuntimeDependency(kotlinCompilation: KotlinCompilation<*>) {
         val coordinates =
             "${SealedClassEnumizerCoordinates.GROUP}:${SealedClassEnumizerCoordinates.RUNTIME_API_ARTIFACT}:${SealedClassEnumizerCoordinates.VERSION}"
         val isTest = kotlinCompilation.isTestCompilation()

@@ -69,7 +69,7 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
             isGeneratedEnumish(symbol) -> setOf(SpecialNames.DEFAULT_NAME_FOR_COMPANION_OBJECT)
             session.predicateBasedProvider.matches(EnumizePredicates.ENUMIZE, symbol.fir) ->
                 nestedNamesForBase(symbol)
-            isCompanionGenerationCandidate(symbol) ->
+            companionGenerationBase(symbol) != null ->
                 setOf(SpecialNames.DEFAULT_NAME_FOR_COMPANION_OBJECT)
             else -> emptySet()
         }
@@ -89,8 +89,8 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
                 ) -> generateEnumishClass(ownerSymbol)
             name != SpecialNames.DEFAULT_NAME_FOR_COMPANION_OBJECT -> null
             isGeneratedEnumish(ownerSymbol) -> enumishCompanionOf(ownerSymbol)
-            isCompanionGenerationCandidate(ownerSymbol) -> generateLeafCompanion(ownerSymbol)
-            else -> null
+            else ->
+                companionGenerationBase(ownerSymbol)?.let { generateLeafCompanion(ownerSymbol, it) }
         }
     }
 
@@ -119,22 +119,11 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
                 names += EnumizeNames.VALUE_OF_OR_NULL
             }
             is EnumizeGenerationRole.KindCompanion ->
-                names +=
-                    notManuallyDeclared(
-                        symbol,
-                        EnumizeNames.LABEL,
-                        EnumizeNames.ENUMIZED_CLASS_PROPERTY,
-                    )
+                names += notManuallyDeclared(symbol, EnumizeNames.KIND_MEMBERS)
             is EnumizeGenerationRole.LeafObject ->
-                names +=
-                    notManuallyDeclared(
-                        symbol,
-                        EnumizeNames.LABEL,
-                        EnumizeNames.ENUMIZED_CLASS_PROPERTY,
-                        EnumizeNames.AS_ENUMISH,
-                    )
+                names += notManuallyDeclared(symbol, EnumizeNames.LEAF_OBJECT_MEMBERS)
             is EnumizeGenerationRole.LeafClass ->
-                names += notManuallyDeclared(symbol, EnumizeNames.AS_ENUMISH)
+                names += notManuallyDeclared(symbol, EnumizeNames.LEAF_CLASS_MEMBERS)
             null -> Unit
         }
         return names
@@ -217,18 +206,18 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
 
     // COMPANION_GENERATION の候補判定（docs/コンパイラプラグイン設計01.md §6.1）。COMPILER_REQUIRED_ANNOTATIONS までに確定する
     // 情報（述語・classKind・rawStatus・raw superTypeRefs・import・symbol provider）だけを使う純関数
-    private fun isCompanionGenerationCandidate(symbol: FirRegularClassSymbol): Boolean {
+    private fun companionGenerationBase(symbol: FirRegularClassSymbol): FirRegularClassSymbol? {
         val supportedKind =
             symbol.classKind == ClassKind.CLASS ||
                 symbol.classKind == ClassKind.INTERFACE ||
                 symbol.classKind == ClassKind.ENUM_CLASS
-        if (!supportedKind) return false
+        if (!supportedKind) return null
         val status = symbol.rawStatus
-        if (status.isCompanion || status.isInner || status.modality == Modality.SEALED) return false
-        if (hasForeignCompanion(symbol)) return false
+        if (status.isCompanion || status.isInner || tracker.isRawSealed(symbol)) return null
+        if (hasForeignCompanion(symbol)) return null
         // 候補判定は所属判定と同じ材料で行う（docs/コンパイラプラグイン設計01.md §6.2）。supertype の書き方（直接名・FQN 表記・
         // 明示 import・star import・typealias / import エイリアス）で末端の扱いを変えない
-        return tracker.isHierarchyCandidate(symbol)
+        return tracker.findEnumizeBase(symbol)
     }
 
     // 自前の生成結果（連結済みの生成 companion）を候補判定の入力にしない。
@@ -270,20 +259,23 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
         symbol.isGeneratedByEnumize && symbol.classId.shortClassName == EnumizeNames.ENUMISH_NAME
 
     private fun nestedNamesForBase(base: FirRegularClassSymbol): Set<Name> =
-        if (resolver.hasUserDeclaredNestedEnumish(base)) emptySet()
+        if (resolver.userDeclaredNestedEnumish(base) != null) emptySet()
         else setOf(EnumizeNames.ENUMISH_NAME)
 
     // ユーザーが同名メンバーを手動宣言している場合は生成しない（ENUMIZE_MEMBER_CONFLICT はチェッカーが報告）
-    private fun notManuallyDeclared(symbol: FirRegularClassSymbol, vararg names: Name): Set<Name> {
-        val declared =
-            symbol.fir.declarations.mapNotNullTo(LinkedHashSet()) { it.callableNameOrNull }
-        return names.filterNotTo(mutableSetOf()) { it in declared }
+    private fun notManuallyDeclared(symbol: FirRegularClassSymbol, names: Set<Name>): Set<Name> {
+        val remaining = names.toMutableSet()
+        for (member in symbol.fir.declarations) {
+            val name = member.manuallyDeclaredNameOrNull ?: continue
+            remaining.remove(name)
+        }
+        return remaining
     }
 
     // ---- 生成本体 ----
 
     private fun generateEnumishClass(base: FirRegularClassSymbol): FirClassLikeSymbol<*>? {
-        if (resolver.hasUserDeclaredNestedEnumish(base)) return null
+        if (resolver.userDeclaredNestedEnumish(base) != null) return null
         val enumish =
             createNestedClass(
                 base,
@@ -319,11 +311,13 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
     // supertype transformer はプラグイン生成の companion を訪問しないため、生成 Enumish と同様に
     // supertype を生成時へ直接指定する（docs/コンパイラプラグイン設計01.md §5.1）。候補判定の誤検知時は解決済み supertype による
     // 正式判定が効かないままだが、その構成はチェッカーの後続診断で顕在化する
-    private fun generateLeafCompanion(leaf: FirRegularClassSymbol): FirClassLikeSymbol<*> {
-        val base = tracker.findEnumizeBase(leaf)
+    private fun generateLeafCompanion(
+        leaf: FirRegularClassSymbol,
+        base: FirRegularClassSymbol,
+    ): FirClassLikeSymbol<*> {
         val companion =
             createCompanionObject(leaf, EnumizeKey) {
-                if (base != null && !resolver.hasUserDeclaredNestedEnumish(base)) {
+                if (resolver.userDeclaredNestedEnumish(base) == null) {
                     superType(resolver.generatedEnumishClassId(base).constructClassLikeType())
                 }
             }

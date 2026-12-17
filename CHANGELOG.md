@@ -24,6 +24,13 @@ for what each part means.
   private declarations, and no longer warns that a member extension shadows `label`.
 - #117: Private leaves in the same enclosing class now have distinct accessors. Previously,
   `entries` could contain duplicate values or throw `NoSuchMethodError` on the JVM.
+- #119: A `typealias Enumish` declared directly inside an `@Enumize` base now triggers
+  `ENUMIZE_RESERVED_NAME_CLASH` at the alias declaration. The plugin no longer generates a
+  conflicting type or reports a misleading supertype mismatch.
+
+### Internal
+
+- #119: Refactored the compiler, Gradle and Maven plugins.
 
 ## [2.5.0-0.1.4]
 
