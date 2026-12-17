@@ -7,9 +7,3 @@ include(
     ":producer",
     ":consumer",
 )
-
-buildCache {
-    local {
-        directory = "%%BUILD_CACHE_DIR%%"
-    }
-}

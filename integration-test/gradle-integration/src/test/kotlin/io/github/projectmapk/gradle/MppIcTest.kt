@@ -121,7 +121,8 @@ class MppIcTest {
         // relocated: 別絶対パスの複製ビルドでも全成果物がバイト一致
         val dirB = IcTestSupport.emptyDir("icmppcB-")
         IcTestSupport.copyForRelocation(dirA, dirB)
-        TestKitHarness.build(dirB, *tasks)
+        val relocated = TestKitHarness.build(dirB, *tasks)
+        assertEquals(TaskOutcome.FROM_CACHE, relocated.task(":compileKotlinJvm")?.outcome)
         assertEquals(digestsA, IcTestSupport.outputDigests(dirB, outputDir))
     }
 

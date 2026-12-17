@@ -35,3 +35,7 @@ dependencyResolutionManagement {
         }
     }
 }
+
+buildCache {
+    local { directory = providers.gradleProperty("fixtureBuildCache").get() }
+}

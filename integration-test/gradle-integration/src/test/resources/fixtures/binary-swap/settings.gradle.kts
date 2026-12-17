@@ -11,9 +11,3 @@ include(
     ":consumer",
     ":consumer2",
 )
-
-buildCache {
-    local {
-        directory = "%%BUILD_CACHE_DIR%%"
-    }
-}

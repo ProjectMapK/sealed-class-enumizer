@@ -4,9 +4,3 @@
 apply(from = "testkit.settings.gradle.kts")
 
 rootProject.name = "ic-scope-tracking"
-
-buildCache {
-    local {
-        directory = "%%BUILD_CACHE_DIR%%"
-    }
-}

@@ -64,7 +64,6 @@ object TestKitHarness {
     fun prepareFixture(name: String, projectDir: Path) {
         val source = fixturesRoot.resolve(name)
         require(source.isDirectory()) { "フィクスチャ $name が存在しない: $source" }
-        val cacheDir = projectDir.resolve("build-cache").createDirectories()
         Files.walk(source).use { paths ->
             paths.forEach { path ->
                 val target = projectDir.resolve(path.relativeTo(source).toString())
@@ -72,7 +71,7 @@ object TestKitHarness {
                     path.isDirectory() -> target.createDirectories()
                     isTextFile(path) -> {
                         target.parent.createDirectories()
-                        target.writeText(expandTextFixture(path.readText(), cacheDir))
+                        target.writeText(path.readText().replace("\r\n", "\n"))
                     }
                     else -> {
                         target.parent.createDirectories()
@@ -87,19 +86,14 @@ object TestKitHarness {
         appendFixtureProperties(projectDir)
     }
 
-    // フィクスチャのテキストは checkout 環境の改行コードに左右されうるため、展開時に LF へ確定させる。
-    // replaceInFile 等の下流はテストコード中の LF 文字列と直接照合するので、
-    // ここで正規化しないと CRLF の作業ツリーで一致に失敗する。行数は変わらないため、
-    // 診断の行番号を検証するフィクスチャの前提は保たれる（docs/test/フィクスチャ構成.md §4）
-    private fun expandTextFixture(text: String, cacheDir: Path): String =
-        text
-            .replace("\r\n", "\n")
-            .replace("%%BUILD_CACHE_DIR%%", cacheDir.toString().replace('\\', '/'))
-
+    // キャッシュはテスト間では隔離し、移設テストの複製先とは共有する。
+    // 絶対 URI なら gradle.properties 上で Windows の区切り文字や非 ASCII 文字のエスケープも不要
     private fun appendFixtureProperties(projectDir: Path) {
+        val cache = projectDir.resolve("build-cache").toUri().toASCIIString()
+        val properties = commonProperties + "fixtureBuildCache=$cache"
         val file = projectDir.resolve("gradle.properties").toFile()
         val separator = if (file.exists()) "\n" else ""
-        file.appendText(commonProperties.joinToString("\n", prefix = separator, postfix = "\n"))
+        file.appendText(properties.joinToString("\n", prefix = separator, postfix = "\n"))
     }
 
     private fun isTextFile(path: Path): Boolean {

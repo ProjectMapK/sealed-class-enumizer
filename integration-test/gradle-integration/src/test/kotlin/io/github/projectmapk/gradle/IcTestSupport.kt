@@ -77,7 +77,7 @@ object IcTestSupport {
     }
 
     // relocated ビルド用の複製。ビルド出力とローカルキャッシュは複製しない
-    // （settings の buildCache は複製元の絶対パスを指したままになるため、キャッシュは共有される）
+    // gradle.properties の fixtureBuildCache は複製元のキャッシュを指したままにする
     fun copyForRelocation(source: Path, target: Path) {
         Files.walk(source).use { paths ->
             paths

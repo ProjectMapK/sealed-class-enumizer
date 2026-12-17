@@ -3,9 +3,3 @@
 apply(from = "testkit.settings.gradle.kts")
 
 rootProject.name = "ic-mpp"
-
-buildCache {
-    local {
-        directory = "%%BUILD_CACHE_DIR%%"
-    }
-}

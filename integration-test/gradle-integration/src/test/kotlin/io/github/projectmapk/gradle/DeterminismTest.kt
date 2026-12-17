@@ -70,7 +70,6 @@ class DeterminismTest {
         assertEquals(expectedOut, IcTestSupport.outLines(first))
         val digestsA = IcTestSupport.classDigests(dirA)
 
-        // 複製先の settings は複製元のローカルキャッシュ絶対パスを指したままのため、キャッシュは共有される
         val dirB = IcTestSupport.emptyDir("detB-")
         IcTestSupport.copyForRelocation(dirA, dirB)
         val relocated = TestKitHarness.build(dirB, "compileKotlin")

@@ -3,9 +3,3 @@
 apply(from = "testkit.settings.gradle.kts")
 
 rootProject.name = "determinism"
-
-buildCache {
-    local {
-        directory = "%%BUILD_CACHE_DIR%%"
-    }
-}
