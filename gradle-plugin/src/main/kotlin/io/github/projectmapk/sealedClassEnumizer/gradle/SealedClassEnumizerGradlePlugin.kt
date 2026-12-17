@@ -49,29 +49,24 @@ class SealedClassEnumizerGradlePlugin : KotlinCompilerPluginSupportPlugin {
         kotlinCompilation: KotlinCompilation<*>,
     ): Provider<List<SubpluginOption>> {
         val project = kotlinCompilation.target.project
-        addRuntimeDependencyIfEnabled(project, kotlinCompilation)
+        val extension = project.extensions.getByType(SealedClassEnumizerExtension::class.java)
+        if (extension.addRuntimeDependency.get()) {
+            addRuntimeDependency(kotlinCompilation)
+        }
         // プロジェクト既定の label ケースを常に具体値で渡す（convention 込み。docs/概要.md §4）。
         // キーはコンパイラプラグインの EnumizeCommandLineProcessor.LABEL_CASE_OPTION_NAME と
         // 一致していなければならない
-        val extension = project.extensions.getByType(SealedClassEnumizerExtension::class.java)
-        return project.provider {
+        return extension.labelCase.map { labelCase ->
             listOf(
                 SubpluginOption(
                     key = LABEL_CASE_OPTION_NAME,
-                    value = extension.labelCase.get().name,
+                    value = labelCase.name,
                 ),
             )
         }
     }
 
-    private fun addRuntimeDependencyIfEnabled(
-        project: Project,
-        kotlinCompilation: KotlinCompilation<*>,
-    ) {
-        val extension = project.extensions.getByType(SealedClassEnumizerExtension::class.java)
-        if (!extension.addRuntimeDependency.get()) {
-            return
-        }
+    private fun addRuntimeDependency(kotlinCompilation: KotlinCompilation<*>) {
         val coordinates =
             "${SealedClassEnumizerCoordinates.GROUP}:${SealedClassEnumizerCoordinates.RUNTIME_API_ARTIFACT}:${SealedClassEnumizerCoordinates.VERSION}"
         val isTest = kotlinCompilation.isTestCompilation()
