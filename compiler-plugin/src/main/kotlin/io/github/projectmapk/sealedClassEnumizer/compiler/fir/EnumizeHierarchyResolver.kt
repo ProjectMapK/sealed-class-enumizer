@@ -135,26 +135,17 @@ class EnumizeHierarchyResolver(
 
     // 最終 label（docs/概要.md §4）。companion 自身が末端である場合はその宣言名がそのまま単純名になる
     fun labelOf(leaf: FirRegularClassSymbol, base: FirRegularClassSymbol): String =
-        explicitLabelOf(leaf)
-            ?: labelCaseCache.getValue(base).convert(leaf.classId.shortClassName.asString())
-
-    // @EnumishLabel の明示 label。空白のみの値は ENUMIZE_INVALID_LABEL の対象であり、
-    // label の決定上は無指定と同じ扱いへ倒して衝突判定を安定させる
-    private fun explicitLabelOf(leaf: FirRegularClassSymbol): String? =
-        leaf
-            .getAnnotationByClassId(EnumizeNames.ENUMISH_LABEL_ANNOTATION_CLASS_ID, session)
-            ?.getStringArgument(EnumizeNames.VALUE_PARAMETER)
-            ?.takeUnless { it.isBlank() }
-
-    // 同じ階層で同じ label を持つ他の末端（LABEL_CLASH の衝突相手）。基底の継承者一覧に自分が
-    // まだ載っていない IC ラウンドでも、自分以外との衝突は同じ判定で得られる
-    fun leavesSharingLabel(
-        leaf: FirRegularClassSymbol,
-        base: FirRegularClassSymbol,
-    ): List<FirRegularClassSymbol> =
-        labelIndexCache.getValue(base)[labelOf(leaf, base)].orEmpty().filterNot {
-            it.classId == leaf.classId
+        EnumizeLabelCase.labelOf(
+            leaf.classId.shortClassName.asString(),
+            leaf
+                .getAnnotationByClassId(EnumizeNames.ENUMISH_LABEL_ANNOTATION_CLASS_ID, session)
+                ?.getStringArgument(EnumizeNames.VALUE_PARAMETER),
+        ) {
+            labelCaseCache.getValue(base)
         }
+
+    fun leavesWithLabel(base: FirRegularClassSymbol, label: String): List<FirRegularClassSymbol> =
+        labelIndexCache.getValue(base)[label].orEmpty()
 
     // @Enumize の labelCase の解決。引数未指定・PROJECT_DEFAULT・未知のエントリ名（runtime-api との
     // 版ずれ）はいずれもプロジェクト既定（defaultLabelCase）へ倒す（docs/概要.md §4）
@@ -164,7 +155,7 @@ class EnumizeHierarchyResolver(
         val entryName = annotation?.let {
             enumEntryArgumentName(it, EnumizeNames.LABEL_CASE_PARAMETER)
         }
-        return entryName?.let { EnumizeLabelCase.fromNameOrNull(it.asString()) } ?: defaultLabelCase
+        return EnumizeLabelCase.resolve(entryName?.asString(), defaultLabelCase)
     }
 
     // enum エントリ引数の読み取り。ソース由来は解決済み参照（FirQualifiedAccessExpression。参照の表記名

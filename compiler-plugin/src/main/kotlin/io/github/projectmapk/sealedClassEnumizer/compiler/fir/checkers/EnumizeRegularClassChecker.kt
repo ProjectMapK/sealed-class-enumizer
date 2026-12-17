@@ -235,12 +235,14 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         base: FirRegularClassSymbol,
     ) {
         val symbol = declaration.symbol
-        val others = leavesSharingLabel(symbol, base)
+        // IC ラウンドによっては基底の継承者一覧に検査中の末端がまだ載っていない
+        val label = labelOf(symbol, base)
+        val others = leavesWithLabel(base, label).filterNot { it.classId == symbol.classId }
         if (others.isEmpty()) return
         reporter.reportOn(
             declaration.source,
             EnumizeErrors.ENUMIZE_LABEL_CLASH,
-            labelOf(symbol, base),
+            label,
             others.joinToString(separator = ", ") { it.classId.asFqNameString() },
         )
     }

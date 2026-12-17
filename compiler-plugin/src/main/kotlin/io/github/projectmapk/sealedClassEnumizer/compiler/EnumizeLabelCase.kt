@@ -2,7 +2,7 @@ package io.github.projectmapk.sealedClassEnumizer.compiler
 
 // runtime-api の LabelCase のうち変換規則を持つ具体ケースの内部表現（docs/概要.md §4）。
 // PROJECT_DEFAULT は「プロジェクト既定の読み込み」という指定であって変換規則を持たないため含めない
-// （@Enumize の引数未指定・PROJECT_DEFAULT・未知のエントリ名は、消費側がプロジェクト既定へ解決する）。
+// （@Enumize の引数未指定・PROJECT_DEFAULT・未知のエントリ名はプロジェクト既定へ解決する）。
 // エントリ名は runtime-api の LabelCase と一致していなければならない（EnumizeLabelCaseTest がガードする）
 enum class EnumizeLabelCase {
     AS_DECLARED {
@@ -30,6 +30,21 @@ enum class EnumizeLabelCase {
         fun fromNameOrNull(name: String): EnumizeLabelCase? = entries.firstOrNull {
             it.name == name
         }
+
+        // 診断と生成でアノテーションの読み取り方は異なるが、優先順位は共通（docs/概要.md §4）。
+        // CLI では未知の名前を拒否するため、既定への解決は @Enumize の引数にだけ使う
+        internal fun resolve(
+            entryName: String?,
+            projectDefault: EnumizeLabelCase,
+        ): EnumizeLabelCase = entryName?.let(::fromNameOrNull) ?: projectDefault
+
+        // 空白だけの明示値は別途診断し、衝突判定では無指定と同じ扱いにする。
+        // 明示値が有効なら基底の探索・labelCase の解決は不要
+        internal inline fun labelOf(
+            simpleName: String,
+            explicitLabel: String?,
+            labelCase: () -> EnumizeLabelCase,
+        ): String = explicitLabel?.takeUnless { it.isBlank() } ?: labelCase().convert(simpleName)
     }
 }
 

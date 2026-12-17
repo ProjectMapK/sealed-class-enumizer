@@ -47,6 +47,27 @@ class EnumizeLabelCaseTest {
     }
 
     @Test
+    fun `明示 label は基底の解決を必要とせず空白のときだけ無指定と同じになる`() {
+        val explicit = EnumizeLabelCase.labelOf("FooBar", " raw ") { error("基底の照会は不要") }
+        val defaults =
+            listOf(null, " ", "\t").map { label ->
+                EnumizeLabelCase.labelOf("FooBar", label) { EnumizeLabelCase.KEBAB_CASE }
+            }
+        assertEquals(listOf(" raw ", "foo-bar", "foo-bar", "foo-bar"), listOf(explicit) + defaults)
+    }
+
+    @Test
+    fun `階層で具体ケースを指定したときだけプロジェクト既定を上書きする`() {
+        val projectDefault = EnumizeLabelCase.SNAKE_CASE
+        assertEquals(
+            listOf(projectDefault, projectDefault, projectDefault, EnumizeLabelCase.AS_DECLARED),
+            listOf(null, "PROJECT_DEFAULT", "UNKNOWN", "AS_DECLARED").map {
+                EnumizeLabelCase.resolve(it, projectDefault)
+            },
+        )
+    }
+
+    @Test
     fun `AS_DECLARED は無変換`() {
         assertEquals(inputs, inputs.map { EnumizeLabelCase.AS_DECLARED.convert(it) })
     }
