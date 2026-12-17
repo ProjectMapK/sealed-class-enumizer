@@ -64,7 +64,10 @@ class SealedClassEnumizerMavenPluginExtension : KotlinMavenPluginExtension {
         project: MavenProject,
         execution: MojoExecution,
     ): List<PluginOption> {
-        warnIfUnsupportedKotlin(project, execution)
+        // 本拡張を読み込んでいる kotlin-maven-plugin 自身の版が適用先の Kotlin 版
+        KotlinVersionSupport.warningFor(execution.plugin?.version, project.artifactId)?.let {
+            logger.warn(it)
+        }
         // 実行単位の直接指定がある場合はプロジェクト既定を渡さない。オプションは複数指定を
         // 受け付けず（コンパイラ側が「Multiple values are not allowed」で失敗する）、
         // 直接指定は mojo 自身が渡すため、こちらが降りることで優先関係が成立する
@@ -106,27 +109,6 @@ class SealedClassEnumizerMavenPluginExtension : KotlinMavenPluginExtension {
                 "Unknown value for the '$LABEL_CASE_PROPERTY' property: '$declared'. " +
                     "Expected one of: ${LabelCase.entries.joinToString { it.name }}",
             )
-    }
-
-    // 対応外の Kotlin への適用は警告のみとする（サポートは KOTLIN_VERSION と同一マイナー。
-    // 非互換の実害はコンパイル時に顕在化するため、原因を示す警告に留めてエラーにはしない）
-    private fun warnIfUnsupportedKotlin(project: MavenProject, execution: MojoExecution) {
-        // 適用先の Kotlin 版は、本拡張を読み込んでいる kotlin-maven-plugin 自身の版である
-        val appliedKotlinVersion = execution.plugin?.version ?: return
-        if (
-            KotlinVersionSupport.isSupported(
-                appliedKotlinVersion,
-                SealedClassEnumizerCoordinates.KOTLIN_VERSION,
-            )
-        ) {
-            return
-        }
-        logger.warn(
-            "sealed-class-enumizer ${SealedClassEnumizerCoordinates.VERSION} targets Kotlin " +
-                "${SealedClassEnumizerCoordinates.KOTLIN_VERSION} and is not verified against " +
-                "Kotlin $appliedKotlinVersion applied to ${project.artifactId}. Compilation may " +
-                "fail; use the plugin version matching your Kotlin version.",
-        )
     }
 
     companion object {

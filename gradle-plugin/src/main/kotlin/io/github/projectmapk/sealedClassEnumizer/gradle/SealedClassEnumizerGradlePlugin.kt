@@ -14,24 +14,11 @@ import org.jetbrains.kotlin.gradle.plugin.SubpluginOption
 class SealedClassEnumizerGradlePlugin : KotlinCompilerPluginSupportPlugin {
     override fun apply(target: Project) {
         target.extensions.create("sealedClassEnumizer", SealedClassEnumizerExtension::class.java)
-        // 対応外の Kotlin への適用は警告のみとする（サポートは KOTLIN_VERSION と同一マイナー。
-        // 非互換の実害はコンパイル時に顕在化するため、原因を示す警告に留めてエラーにはしない）
         target.plugins.withType(KotlinBasePlugin::class.java).configureEach { kotlinPlugin ->
-            warnIfUnsupportedKotlin(target, kotlinPlugin.pluginVersion)
+            KotlinVersionSupport.warningFor(kotlinPlugin.pluginVersion, target.path)?.let {
+                target.logger.warn(it)
+            }
         }
-    }
-
-    private fun warnIfUnsupportedKotlin(project: Project, appliedKotlinVersion: String) {
-        val supported = SealedClassEnumizerCoordinates.KOTLIN_VERSION
-        if (KotlinVersionSupport.isSupported(appliedKotlinVersion, supported)) {
-            return
-        }
-        project.logger.warn(
-            "sealed-class-enumizer ${SealedClassEnumizerCoordinates.VERSION} targets Kotlin " +
-                "$supported and is not verified against Kotlin $appliedKotlinVersion applied to " +
-                "${project.path}. Compilation may fail; use the plugin version matching your " +
-                "Kotlin version.",
-        )
     }
 
     override fun isApplicable(kotlinCompilation: KotlinCompilation<*>): Boolean = true
