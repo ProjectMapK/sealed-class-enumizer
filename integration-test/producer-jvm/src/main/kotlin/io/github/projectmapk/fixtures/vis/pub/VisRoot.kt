@@ -81,7 +81,7 @@ enum class CmdFall : VisRoot {
 //
 // 対照（public companion の default asEnumish）はケース01 の zoo が担う
 
-// --- ネスト壁（VIS-17）: 壁の親クラス内 `$EnumizeKindAccessor` 経由で掲載され、返り値型は規則 2 ---
+// --- ネスト壁（VIS-17）: 壁の親クラス内のアクセサ経由で掲載され、返り値型は規則 2 ---
 
 // トップレベル末端 × private companion
 class PrivComp(val v: Int) : VisRoot {

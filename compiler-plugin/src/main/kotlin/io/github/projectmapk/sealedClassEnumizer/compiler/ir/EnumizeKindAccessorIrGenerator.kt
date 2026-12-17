@@ -141,7 +141,7 @@ class EnumizeKindAccessorIrGenerator(private val ctx: EnumizeIrContext) {
     ): IrSimpleFunction {
         val accessor =
             ctx.pluginContext.irFactory.buildClass {
-                name = EnumizeNames.KIND_ACCESSOR_NAME
+                name = kind.accessorName(container)
                 this.kind = ClassKind.OBJECT
                 modality = Modality.FINAL
                 visibility = DescriptorVisibilities.INTERNAL
@@ -205,7 +205,7 @@ class EnumizeKindAccessorIrGenerator(private val ctx: EnumizeIrContext) {
         val file = wall.fileOrNull ?: error("file missing for kind accessor of ${kind.name}")
         val accessor =
             ctx.pluginContext.irFactory.buildFun {
-                name = topLevelAccessorName(kind)
+                name = kind.accessorName(null)
                 returnType = enumishType
                 modality = Modality.FINAL
                 visibility = DescriptorVisibilities.INTERNAL
@@ -220,15 +220,20 @@ class EnumizeKindAccessorIrGenerator(private val ctx: EnumizeIrContext) {
         return accessor
     }
 
-    // 同一ファイル内で一意にするため kind の外側クラス連鎖を `$` で連結した相対名を含める
-    private fun topLevelAccessorName(kind: IrClass): Name {
+    // 同じ配置先に複数の kind（別階層も含む）が集まる。列挙順に依存せず一意になるよう、
+    // 配置先（null ならファイル）から kind までのクラス名を連結する
+    private fun IrClass.accessorName(container: IrClass?): Name {
+        val prefix =
+            if (container == null) EnumizeNames.KIND_ACCESSOR_TOP_LEVEL_PREFIX
+            else EnumizeNames.KIND_ACCESSOR_NESTED_PREFIX
         val segments = mutableListOf<String>()
-        var current: IrClass? = kind
-        while (current != null) {
+        var current: IrClass? = this
+        while (current != null && current !== container) {
             segments.add(current.name.asString())
             current = current.parentClassOrNull
         }
-        val relative = segments.asReversed().joinToString(separator = "\$")
-        return Name.identifier(EnumizeNames.KIND_ACCESSOR_TOP_LEVEL_PREFIX + relative)
+        return Name.identifier(
+            segments.asReversed().joinToString(separator = "\$", prefix = prefix),
+        )
     }
 }

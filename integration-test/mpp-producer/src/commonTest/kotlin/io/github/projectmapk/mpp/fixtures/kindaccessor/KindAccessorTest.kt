@@ -8,23 +8,30 @@ import kotlin.test.assertEquals
 // カバーするアクセサ配置:
 //   - 末端クラス内ネスト: KaPrivComp（private companion）・KaProtComp（protected companion）
 //   - 末端 interface 内ネスト: KaIface（private companion）
+//   - 同じ外側クラス内ネスト: KaHost 内の private 末端
 //   - トップレベル: KaHiddenHost.Leaf（private 外側クラス）・KaPrivTop（private トップレベル末端）
 class KindAccessorTest {
+    private val hiddenLabels =
+        listOf(
+            "Leaf",
+            "First",
+            "Second",
+            "Third",
+            "KaIface",
+            "KaPrivComp",
+            "KaPrivTop",
+            "KaProtComp",
+        )
+
     @Test
     fun inaccessibleKindsAreServedThroughEntries() {
-        assertEquals(
-            listOf("Leaf", "KaIface", "KaPrivComp", "KaPrivTop", "KaProtComp", "Visible"),
-            KaRoot.Enumish.entries.map { it.label },
-        )
+        assertEquals(hiddenLabels + "Visible", KaRoot.Enumish.entries.map { it.label })
+        assertEquals(listOf("Fourth"), KaRoot.Other.Enumish.entries.map { it.label })
     }
 
     @Test
     fun inaccessibleKindsResolvableByLabel() {
-        assertEquals(
-            listOf("Leaf", "KaIface", "KaPrivComp", "KaPrivTop", "KaProtComp"),
-            listOf("Leaf", "KaIface", "KaPrivComp", "KaPrivTop", "KaProtComp").map {
-                KaRoot.Enumish.valueOf(it).label
-            },
-        )
+        assertEquals(hiddenLabels, hiddenLabels.map { KaRoot.Enumish.valueOf(it).label })
+        assertEquals("Fourth", KaRoot.Other.Enumish.valueOf("Fourth").label)
     }
 }
