@@ -83,14 +83,11 @@ class EnumizeSupertypeGenerationExtension(session: FirSession) :
         resolvedSupertypes: List<FirResolvedTypeRef>,
     ): List<ConeKotlinType> {
         // 既存のネスト宣言 Enumish がある場合は生成自体をスキップするため注入もしない（ENUMIZE_RESERVED_NAME_CLASH）
-        if (resolver.hasUserDeclaredNestedEnumish(base.symbol)) return emptyList()
+        if (resolver.userDeclaredNestedEnumish(base.symbol) != null) return emptyList()
         // 手動の Enumized<K> がある場合（間接継承経由を含む — docs/エッジケースへの対応方針.md §2）は注入しない。型引数一致なら
         // 重複回避、不一致なら ENUMIZE_MANUAL_SUPERTYPE_MISMATCH をチェッカーが報告する（docs/コンパイラプラグイン設計01.md §4）
         if (hasEnumizedSupertype(resolvedSupertypes)) return emptyList()
-        val enumishType =
-            base.symbol.classId
-                .createNestedClassId(EnumizeNames.ENUMISH_NAME)
-                .constructClassLikeType()
+        val enumishType = resolver.generatedEnumishClassId(base.symbol).constructClassLikeType()
         return listOf(
             EnumizeNames.ENUMIZED_CLASS_ID.constructClassLikeType(
                 arrayOf<ConeTypeProjection>(enumishType),
@@ -132,8 +129,8 @@ class EnumizeSupertypeGenerationExtension(session: FirSession) :
         base: FirRegularClassSymbol,
         resolvedSupertypes: List<FirResolvedTypeRef>,
     ): List<ConeKotlinType> {
-        if (resolver.hasUserDeclaredNestedEnumish(base)) return emptyList()
-        val enumishClassId = base.classId.createNestedClassId(EnumizeNames.ENUMISH_NAME)
+        if (resolver.userDeclaredNestedEnumish(base) != null) return emptyList()
+        val enumishClassId = resolver.generatedEnumishClassId(base)
         // 型引数まで一致する手動宣言（この場合は非ジェネリックなので ClassId 一致）があればスキップ
         if (resolvedSupertypes.any { expandedClassIdOf(it) == enumishClassId }) return emptyList()
         return listOf(enumishClassId.constructClassLikeType())

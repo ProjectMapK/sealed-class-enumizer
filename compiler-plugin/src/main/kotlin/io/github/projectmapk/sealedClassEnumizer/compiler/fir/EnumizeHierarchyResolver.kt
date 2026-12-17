@@ -12,7 +12,8 @@ import org.jetbrains.kotlin.fir.caches.createCache
 import org.jetbrains.kotlin.fir.caches.firCachesFactory
 import org.jetbrains.kotlin.fir.caches.getValue
 import org.jetbrains.kotlin.fir.declarations.DirectDeclarationsAccess
-import org.jetbrains.kotlin.fir.declarations.FirRegularClass
+import org.jetbrains.kotlin.fir.declarations.FirClassLikeDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirDeclaration
 import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
 import org.jetbrains.kotlin.fir.declarations.getSealedClassInheritors
 import org.jetbrains.kotlin.fir.declarations.getStringArgument
@@ -238,10 +239,12 @@ class EnumizeHierarchyResolver(
     fun supertypeClosure(symbol: FirRegularClassSymbol): List<FirRegularClassSymbol> =
         supertypeClosureCache.getValue(symbol)
 
-    fun hasUserDeclaredNestedEnumish(base: FirRegularClassSymbol): Boolean =
-        base.fir.declarations.any { declaration ->
-            declaration is FirRegularClass &&
-                declaration.name == EnumizeNames.ENUMISH_NAME &&
+    // 生成抑止と予約名診断で同じ宣言を使う。typealias も分類子の名前を占有するため、
+    // 展開先を解決せず宣言名で判定する（docs/コンパイラプラグイン設計01.md §5.1）
+    fun userDeclaredNestedEnumish(base: FirRegularClassSymbol): FirDeclaration? =
+        base.fir.declarations.firstOrNull { declaration ->
+            declaration is FirClassLikeDeclaration &&
+                declaration.symbol.name == EnumizeNames.ENUMISH_NAME &&
                 !declaration.symbol.isGeneratedByEnumize
         }
 

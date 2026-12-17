@@ -270,7 +270,7 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
         symbol.isGeneratedByEnumize && symbol.classId.shortClassName == EnumizeNames.ENUMISH_NAME
 
     private fun nestedNamesForBase(base: FirRegularClassSymbol): Set<Name> =
-        if (resolver.hasUserDeclaredNestedEnumish(base)) emptySet()
+        if (resolver.userDeclaredNestedEnumish(base) != null) emptySet()
         else setOf(EnumizeNames.ENUMISH_NAME)
 
     // ユーザーが同名メンバーを手動宣言している場合は生成しない（ENUMIZE_MEMBER_CONFLICT はチェッカーが報告）
@@ -283,7 +283,7 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
     // ---- 生成本体 ----
 
     private fun generateEnumishClass(base: FirRegularClassSymbol): FirClassLikeSymbol<*>? {
-        if (resolver.hasUserDeclaredNestedEnumish(base)) return null
+        if (resolver.userDeclaredNestedEnumish(base) != null) return null
         val enumish =
             createNestedClass(
                 base,
@@ -325,7 +325,7 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
     ): FirClassLikeSymbol<*> {
         val companion =
             createCompanionObject(leaf, EnumizeKey) {
-                if (!resolver.hasUserDeclaredNestedEnumish(base)) {
+                if (resolver.userDeclaredNestedEnumish(base) == null) {
                     superType(resolver.generatedEnumishClassId(base).constructClassLikeType())
                 }
             }

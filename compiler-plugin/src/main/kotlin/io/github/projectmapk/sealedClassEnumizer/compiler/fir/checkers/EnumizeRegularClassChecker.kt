@@ -106,19 +106,10 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
         if (declaration.isActual) {
             reporter.reportOn(declaration.source, EnumizeErrors.ENUMIZE_ON_ACTUAL)
         }
-        checkReservedNestedName(declaration)
+        userDeclaredNestedEnumish(symbol)?.let {
+            reporter.reportOn(it.source, EnumizeErrors.ENUMIZE_RESERVED_NAME_CLASH)
+        }
         checkEnumizedSupertypes(symbol, symbol)
-    }
-
-    context(context: CheckerContext, reporter: DiagnosticReporter)
-    private fun EnumizeHierarchyResolver.checkReservedNestedName(declaration: FirRegularClass) {
-        val userEnumish =
-            declaration.declarations.firstOrNull { nested ->
-                nested is FirRegularClass &&
-                    nested.name == EnumizeNames.ENUMISH_NAME &&
-                    !nested.symbol.isGeneratedByEnumize
-            } ?: return
-        reporter.reportOn(userEnumish.source, EnumizeErrors.ENUMIZE_RESERVED_NAME_CLASH)
     }
 
     // 宣言ごとの直接継承は当該 supertype の位置へ報告する。基底への注入は間接継承でも
