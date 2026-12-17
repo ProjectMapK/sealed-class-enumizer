@@ -93,8 +93,9 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
             ctx.prepareGeneratedGetter(kind, EnumizeNames.ENUMIZED_CLASS_PROPERTY) ?: return
         val leaf = leafOf(enumizedClassGetter)
         fillEnumizedClass(enumizedClassGetter, leaf)
-        fillLabel(kind, leaf)
-        generateToStringIfNeeded(kind)
+        val labelGetter = ctx.prepareGeneratedGetter(kind, EnumizeNames.LABEL) ?: return
+        fillLabel(labelGetter, leaf)
+        generateToStringIfNeeded(kind, labelGetter)
     }
 
     private fun leafOf(enumizedClassGetter: IrSimpleFunction): IrClass {
@@ -123,8 +124,7 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
             }
     }
 
-    private fun fillLabel(kind: IrClass, leaf: IrClass) {
-        val getter = ctx.prepareGeneratedGetter(kind, EnumizeNames.LABEL) ?: return
+    private fun fillLabel(getter: IrSimpleFunction, leaf: IrClass) {
         val label = labelOf(leaf)
         getter.body = ctx.builder(getter.symbol).run { irBlockBody { +irReturn(irString(label)) } }
     }
@@ -189,17 +189,15 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
 
     // ---- kind の toString（IR-only・宣言ごと生成。docs/コンパイラプラグイン設計02.md §5.3） ----
 
-    private fun generateToStringIfNeeded(kind: IrClass) {
+    private fun generateToStringIfNeeded(kind: IrClass, labelGetter: IrSimpleFunction) {
         val toStrings =
             kind.declarations.filterIsInstance<IrSimpleFunction>().filter(::isPlainToString)
         // kind 自身の手動宣言・data object の言語合成（fake でない宣言）があれば生成しない（原則 1）
         if (toStrings.any { !it.isFakeOverride }) return
         // 継承経路上の最も派生側の toString が Any 以外の具象実装なら生成しない（原則 1）
         if (findInheritedConcreteToString(kind) != null) return
-        val labelGetter = ctx.prepareGeneratedGetter(kind, EnumizeNames.LABEL) ?: return
-        val fakeOverrides = toStrings.filter { it.isFakeOverride }
-        val overridden = fakeOverrides.firstOrNull()?.overriddenSymbols ?: listOf(ctx.anyToString)
-        kind.declarations.removeAll(fakeOverrides)
+        val overridden = toStrings.firstOrNull()?.overriddenSymbols ?: listOf(ctx.anyToString)
+        kind.declarations.removeAll(toStrings)
         val function =
             kind.addFunction(
                 name = EnumizeNames.TO_STRING.asString(),
