@@ -59,7 +59,7 @@ jobs:
   # 除外（`!`）は predicate-quantifier: some-with-excludes を指定した時のみ意図どおり働く
   # （既定の some では除外パターンが OR 評価となり「.md 以外の全ファイル」へ一致してしまう）
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     # PR の変更ファイル一覧は REST API から取得するため pull-requests: read が要る
     permissions:
@@ -398,7 +398,7 @@ jobs:
   changelog:
     needs: changes
     if: needs.changes.outputs.changelog == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -436,7 +436,7 @@ jobs:
       - native-windows
       - version-mentions
       - changelog
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - env:

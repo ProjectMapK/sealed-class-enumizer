@@ -27,7 +27,7 @@ concurrency:
 jobs:
   # 検証対象の版を決める。無ければ後続をスキップする（version が空文字になる）
   detect:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     outputs:
       version: ${{ steps.pick.outputs.version }}
