@@ -1,5 +1,6 @@
 import com.ncorti.ktfmt.gradle.KtfmtPlugin
 import com.ncorti.ktfmt.gradle.tasks.KtfmtBaseTask
+import com.ncorti.ktfmt.gradle.tasks.KtfmtCheckTask
 import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.plugins.signing.SigningExtension
 
@@ -241,12 +242,17 @@ val checkVersionMentions =
 
 tasks.named("check") { dependsOn(checkVersionMentions, checkMavenVersion) }
 
-// gradle.properties の kotlin.code.style=official に合わせ、ktfmt も Kotlin 公式スタイル
-// （ブロック・継続ともインデント 4、末尾カンマ付与）で揃える
 allprojects {
     apply<KtfmtPlugin>()
 
+    // gradle.properties の kotlin.code.style=official に合わせ、ktfmt も Kotlin 公式スタイル
+    // （ブロック・継続ともインデント 4、末尾カンマ付与）で揃える
     ktfmt { kotlinLangStyle() }
+
+    // CI で整形チェックの重複実行を避ける
+    if (providers.gradleProperty("skipKtfmtCheck").isPresent) {
+        tasks.withType<KtfmtCheckTask>().configureEach { enabled = false }
+    }
 }
 
 // ビルドツール共通の生成元は独立したモジュールではないため、ルートで一度だけ整形・検査する

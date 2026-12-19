@@ -67,8 +67,7 @@ jobs:
       pull-requests: read
     outputs:
       build: ${{ github.event_name != 'pull_request' || steps.filter.outputs.build }}
-      # push はビルド入力の変更でしか起動せず、そちらは build ジョブの check が版表記検証を含むため、
-      # このフィルタは PR のみ評価する（push では常に false = ジョブをスキップ）
+      # ビルド入力を変更した場合は build ジョブの check が版表記を検証する
       versionMentions: ${{ github.event_name == 'pull_request' && steps.filter.outputs.versionMentions }}
       # 配布物のソースを変更したか。エントリの要否は PR 単位でしか決まらないため PR のみ評価する
       changelog: ${{ github.event_name == 'pull_request' && steps.filter.outputs.changelog }}
@@ -327,10 +326,11 @@ jobs:
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
-      - run: ./gradlew build
       # CD と同じランナーで、宣言ターゲットが全て公開できることを確かめる（賄えないターゲットの
-      # publication は静かに落ちるため、公開時ではなく PR の時点で検出する）
-      - run: ./gradlew :sealed-class-enumizer-runtime-api:checkPublishableTargets
+      # publication は静かに落ちるため、公開時ではなく PR の時点で検出する）。整形と版の検査は Linux で行う
+      - run: >-
+          ./gradlew build :sealed-class-enumizer-runtime-api:checkPublishableTargets
+          -PskipKtfmtCheck -x :checkVersionMentions -x :checkMavenVersion
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && steps.konan.outputs.cache-hit != 'true'
         with:
@@ -369,7 +369,7 @@ jobs:
   # ビルド入力の allowlist から除外されている .md など、表記側だけを変更する PR を拾う
   version-mentions:
     needs: changes
-    if: needs.changes.outputs.versionMentions == 'true'
+    if: needs.changes.outputs.versionMentions == 'true' && needs.changes.outputs.build != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
