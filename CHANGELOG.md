@@ -22,6 +22,9 @@ for what each part means.
 - #125: `entries` is now read-only. Previously the shared list could be modified through a cast to
   `MutableList` or from Java (`Collections.sort`, `List.set`), which changed `entries` and
   `valueOf` for every caller.
+- #125: Compiling with a Kotlin compiler that lacks the compiler-internal API this plugin relies on
+  now fails with a message that names the cause and the Kotlin version in use. Previously it
+  failed with an unrelated `NullPointerException` from the compiler.
 
 ## [2.5.0-0.1.5]
 
