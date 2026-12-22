@@ -115,6 +115,9 @@ tasks.test {
     maxParallelForks = 1
     systemProperty("enumizer.fixtureDaemonHeapGb", fixtureDaemonHeapGb)
     if (testShardCount != null && testShardIndex != null) {
+        // 絞り込みは実行時（doFirst）に掛けるため、分割の指定そのものを入力に含める。含めないと、
+        // 別の分割や分割なしの実行が、直前の分割の結果で UP-TO-DATE / FROM-CACHE になる
+        inputs.property("testShard", "$testShardIndex/$testShardCount")
         val classesDirs = sourceSets.test.get().output.classesDirs
         val testTask = this
         // クラスの一覧が要るため、コンパイル後（実行直前）に絞り込む
