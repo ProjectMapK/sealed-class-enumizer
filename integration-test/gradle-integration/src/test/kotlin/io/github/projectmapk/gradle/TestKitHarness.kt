@@ -5,6 +5,7 @@ import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.copyTo
 import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -16,6 +17,9 @@ import org.gradle.testkit.runner.GradleRunner
 // テストごとに決まる値は gradle.properties を通じて渡す
 object TestKitHarness {
     private const val COMMON_SETTINGS = "testkit.settings.gradle.kts"
+
+    // Gradle ユーザーホームの caches 配下で依存キャッシュが占めるディレクトリ
+    private const val DEPENDENCY_CACHE = "modules-2"
 
     // テストタスクが注入するシステムプロパティ（展開先・版・デーモン設定）の取得口
     fun requiredSystemProperty(key: String): String =
@@ -48,8 +52,24 @@ object TestKitHarness {
 
     private val slotCounter = AtomicInteger()
 
+    // 親ビルドが読み取り専用キャッシュから取っている依存の複製元（指定の無い実行では null）。
+    // その依存は親のホームに無く上の共有では届かないため、ホームを掘るときに複製しておく
+    private val dependencySeed: Path? = System.getProperty("enumizer.dependencySeed")?.let(Path::of)
+
     private val slotHome: ThreadLocal<Path> = ThreadLocal.withInitial {
-        testKitHomeRoot.resolve("slot-${slotCounter.getAndIncrement()}").createDirectories()
+        val home = testKitHomeRoot.resolve("slot-${slotCounter.getAndIncrement()}")
+        seedDependencies(home)
+        home.createDirectories()
+    }
+
+    // 依存キャッシュを既に持つホーム（前回の実行から残ったもの）へは複製しない。
+    // Gradle の依存キャッシュは索引を伴い、後からファイルを足しても認識されない
+    private fun seedDependencies(home: Path) {
+        val source = dependencySeed?.resolve(DEPENDENCY_CACHE) ?: return
+        val target = home.resolve("caches").resolve(DEPENDENCY_CACHE)
+        if (source.isDirectory() && !target.exists()) {
+            source.toFile().copyRecursively(target.toFile())
+        }
     }
 
     private val fixturesRoot: Path =
