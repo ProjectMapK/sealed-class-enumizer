@@ -3,27 +3,20 @@
 package io.github.projectmapk.sealedClassEnumizer.compiler.ir
 
 import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeNames
-import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import org.jetbrains.kotlin.descriptors.Modality
-import org.jetbrains.kotlin.ir.UNDEFINED_OFFSET
-import org.jetbrains.kotlin.ir.builders.declarations.addConstructor
 import org.jetbrains.kotlin.ir.builders.declarations.addFunction
-import org.jetbrains.kotlin.ir.builders.declarations.buildClass
 import org.jetbrains.kotlin.ir.builders.declarations.buildFun
-import org.jetbrains.kotlin.ir.builders.irBlockBody
 import org.jetbrains.kotlin.ir.builders.irCall
-import org.jetbrains.kotlin.ir.builders.irDelegatingConstructorCall
 import org.jetbrains.kotlin.ir.builders.irGetObjectValue
-import org.jetbrains.kotlin.ir.builders.irReturn
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
-import org.jetbrains.kotlin.ir.expressions.impl.IrInstanceInitializerCallImpl
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
-import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
+import org.jetbrains.kotlin.ir.util.addChild
 import org.jetbrains.kotlin.ir.util.defaultType
 import org.jetbrains.kotlin.ir.util.fileOrNull
+import org.jetbrains.kotlin.ir.util.parentAsClass
 import org.jetbrains.kotlin.ir.util.parentClassOrNull
 import org.jetbrains.kotlin.name.Name
 
@@ -70,7 +63,7 @@ class EnumizeKindAccessorIrGenerator(private val ctx: EnumizeIrContext) {
         enumishType: IrType,
     ): EnumizeKindProvider {
         val getter = createNestedAccessor(kind, container, enumishType)
-        val accessor = getter.parent as IrClass
+        val accessor = getter.parentAsClass
         return {
             irCall(getter.symbol, enumishType).apply {
                 dispatchReceiver = irGetObjectValue(accessor.defaultType, accessor.symbol)
@@ -140,46 +133,12 @@ class EnumizeKindAccessorIrGenerator(private val ctx: EnumizeIrContext) {
         enumishType: IrType,
     ): IrSimpleFunction {
         val accessor =
-            ctx.pluginContext.irFactory.buildClass {
-                name = kind.accessorName(container)
-                this.kind = ClassKind.OBJECT
-                modality = Modality.FINAL
-                visibility = DescriptorVisibilities.INTERNAL
-                origin = ctx.generatedOrigin
-            }
-        accessor.parent = container
-        container.declarations.add(accessor)
-        accessor.createThisReceiverParameter()
-        accessor.superTypes = listOf(ctx.anyType)
-        generateAccessorConstructor(accessor)
-        return generateAccessorGetter(accessor, kind, enumishType)
-    }
-
-    private fun generateAccessorConstructor(accessor: IrClass) {
-        val constructor = accessor.addConstructor {
-            isPrimary = true
-            visibility = DescriptorVisibilities.PRIVATE
-            origin = ctx.generatedOrigin
-        }
-        constructor.body =
-            ctx.builder(constructor.symbol).run {
-                irBlockBody {
-                    +irDelegatingConstructorCall(ctx.anyConstructor.owner)
-                    +IrInstanceInitializerCallImpl(
-                        UNDEFINED_OFFSET,
-                        UNDEFINED_OFFSET,
-                        accessor.symbol,
-                        ctx.unitType,
-                    )
-                }
-            }
-    }
-
-    private fun generateAccessorGetter(
-        accessor: IrClass,
-        kind: IrClass,
-        enumishType: IrType,
-    ): IrSimpleFunction {
+            ctx.addGeneratedObject(
+                container,
+                kind.accessorName(container),
+                DescriptorVisibilities.INTERNAL,
+                ctx.anyConstructor,
+            )
         val getter =
             accessor.addFunction(
                 name = EnumizeNames.KIND_ACCESSOR_GET.asString(),
@@ -188,10 +147,7 @@ class EnumizeKindAccessorIrGenerator(private val ctx: EnumizeIrContext) {
                 visibility = DescriptorVisibilities.INTERNAL,
                 origin = ctx.generatedOrigin,
             )
-        getter.body =
-            ctx.builder(getter.symbol).run {
-                irBlockBody { +irReturn(irGetObjectValue(kind.defaultType, kind.symbol)) }
-            }
+        ctx.fillReturning(getter, directProvider(kind))
         return getter
     }
 
@@ -211,12 +167,8 @@ class EnumizeKindAccessorIrGenerator(private val ctx: EnumizeIrContext) {
                 visibility = DescriptorVisibilities.INTERNAL
                 origin = ctx.generatedOrigin
             }
-        accessor.parent = file
-        file.declarations.add(accessor)
-        accessor.body =
-            ctx.builder(accessor.symbol).run {
-                irBlockBody { +irReturn(irGetObjectValue(kind.defaultType, kind.symbol)) }
-            }
+        file.addChild(accessor)
+        ctx.fillReturning(accessor, directProvider(kind))
         return accessor
     }
 

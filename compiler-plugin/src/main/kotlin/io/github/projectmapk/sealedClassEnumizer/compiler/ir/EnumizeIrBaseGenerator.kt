@@ -5,16 +5,12 @@ package io.github.projectmapk.sealedClassEnumizer.compiler.ir
 import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeNames
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
-import org.jetbrains.kotlin.ir.builders.irBlockBody
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irGet
 import org.jetbrains.kotlin.ir.builders.irGetObjectValue
-import org.jetbrains.kotlin.ir.builders.irReturn
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
-import org.jetbrains.kotlin.ir.expressions.IrExpression
-import org.jetbrains.kotlin.ir.expressions.IrMemberAccessExpression
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.util.companionObject
@@ -39,7 +35,6 @@ class EnumizeIrBaseGenerator(private val ctx: EnumizeIrContext) {
         // 参照不能 kind には IR-only アクセサを生成し、createEntries はその取得式ビルダで組み立てる（docs/コンパイラプラグイン設計02.md §4.3）
         val kindProviders = accessorGenerator.buildKindProviders(base, enumish, kinds)
         val holder = holderGenerator.generate(enumish, base, kindProviders)
-        ctx.ensureObjectConstructorBody(companion)
         fillEnumishCompanionProperty(enumish, companion)
         fillCompanionMembers(companion, holder)
     }
@@ -78,10 +73,7 @@ class EnumizeIrBaseGenerator(private val ctx: EnumizeIrContext) {
     private fun fillEnumishCompanionProperty(enumish: IrClass, companion: IrClass) {
         val getter =
             ctx.prepareGeneratedGetter(enumish, EnumizeNames.ENUMISH_COMPANION_PROPERTY) ?: return
-        getter.body =
-            ctx.builder(getter.symbol).run {
-                irBlockBody { +irReturn(irGetObjectValue(companion.defaultType, companion.symbol)) }
-            }
+        ctx.fillReturning(getter) { irGetObjectValue(companion.defaultType, companion.symbol) }
     }
 
     private fun fillCompanionMembers(companion: IrClass, holder: IrClass) {
@@ -100,16 +92,11 @@ class EnumizeIrBaseGenerator(private val ctx: EnumizeIrContext) {
         val holderEntriesGetter =
             ctx.holderEntriesProperty.owner.getter
                 ?: error("EnumishEntriesHolder.entries getter not found")
-        getter.body =
-            ctx.builder(getter.symbol).run {
-                irBlockBody {
-                    +irReturn(
-                        irCall(holderEntriesGetter.symbol, getter.returnType).apply {
-                            dispatchReceiver = irGetObjectValue(holder.defaultType, holder.symbol)
-                        },
-                    )
-                }
+        ctx.fillReturning(getter) {
+            irCall(holderEntriesGetter.symbol, getter.returnType).apply {
+                dispatchReceiver = irGetObjectValue(holder.defaultType, holder.symbol)
             }
+        }
     }
 
     private fun fillHolderDelegatingFunction(
@@ -118,24 +105,13 @@ class EnumizeIrBaseGenerator(private val ctx: EnumizeIrContext) {
         callee: IrSimpleFunctionSymbol,
     ) {
         val valueParameter = function.parameters.first { it.kind == IrParameterKind.Regular }
-        function.body =
-            ctx.builder(function.symbol).run {
-                irBlockBody {
-                    +irReturn(
-                        irCall(callee, function.returnType).apply {
-                            dispatchReceiver = irGetObjectValue(holder.defaultType, holder.symbol)
-                            setRegularArgument(callee, irGet(valueParameter))
-                        },
-                    )
-                }
+        val calleeValueIndex =
+            callee.owner.parameters.indexOfFirst { it.kind == IrParameterKind.Regular }
+        ctx.fillReturning(function) {
+            irCall(callee, function.returnType).apply {
+                dispatchReceiver = irGetObjectValue(holder.defaultType, holder.symbol)
+                arguments[calleeValueIndex] = irGet(valueParameter)
             }
-    }
-
-    private fun IrMemberAccessExpression<*>.setRegularArgument(
-        callee: IrSimpleFunctionSymbol,
-        value: IrExpression,
-    ) {
-        val index = callee.owner.parameters.indexOfFirst { it.kind == IrParameterKind.Regular }
-        arguments[index] = value
+        }
     }
 }
