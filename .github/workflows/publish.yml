@@ -28,9 +28,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 公開する版と公開先を決め、タグを付ける。版宣言が入っていない CI の成功（通常の開発）はここで止まる
+  # 公開する版と公開先を決め、タグを付ける。版宣言が入っていない CI の成功（通常の開発）はここで止まる。
+  # CI は PR でも走り、workflow_run の branches はヘッドブランチの名前にしか掛からない。フォークの main
+  # ブランチから出した PR の CI も条件に合うため、この repo 自身への push と手動起動で走った CI だけを
+  # 起点にする（PR のコードを、書き込み権限やシークレットを持つ後続ジョブで実行しない）
   prepare:
-    if: github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # ジョブ単位の permissions はワークフロー既定を置き換える。タグの push に contents: write が要る
