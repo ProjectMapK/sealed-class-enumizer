@@ -457,6 +457,9 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # 登録の失敗（取得元の一時的な拒否など）でワークフロー全体を失敗にしない。CD（publish.yml）は
+    # 本ワークフローの結論を公開の条件にしており、必須チェックに入らない本ジョブが公開を止めてしまう
+    continue-on-error: true
     # ジョブ単位の permissions はワークフロー既定を置き換える。snapshot の登録に contents: write が要る
     permissions:
       contents: write
