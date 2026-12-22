@@ -248,7 +248,11 @@ class IcRoundsTest {
         val added = listOf("ENTRIES=Leaf,KaNew,KaPriv,First,Second,Visible", "VALUEOF=Leaf,KaPriv")
         assertEquals(added, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
         val incremental = IcTestSupport.classDigests(dir)
-        assertEquals(added, IcTestSupport.outLines(TestKitHarness.build(dir, "clean", "runMain")))
+        // このフィクスチャは build cache が有効。復元された成果物は直前の増分ビルドのものであり
+        // 比較にならないため、clean 側はキャッシュを切って実際にコンパイルさせる
+        val clean = TestKitHarness.build(dir, "clean", "runMain", "--no-build-cache")
+        assertEquals(TaskOutcome.SUCCESS, clean.task(":compileKotlin")?.outcome)
+        assertEquals(added, IcTestSupport.outLines(clean))
         assertEquals(IcTestSupport.classDigests(dir), incremental, "アクセサを含む生成物が clean と一致すること")
     }
 

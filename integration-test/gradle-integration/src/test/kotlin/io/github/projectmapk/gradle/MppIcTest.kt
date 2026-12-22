@@ -24,6 +24,13 @@ class MppIcTest {
             "compileKotlinWasmJs",
             "compileCommonMainKotlinMetadata",
         )
+    private val compileTasks =
+        listOf(
+            ":compileKotlinJvm",
+            ":compileKotlinJs",
+            ":compileKotlinWasmJs",
+            ":compileCommonMainKotlinMetadata",
+        )
     private val outputDir = "build/classes/kotlin"
     private val metadataDir = "build/classes/kotlin/metadata"
     private val leafCFile = "src/commonMain/kotlin/io/github/projectmapk/icmpp/LeafC.kt"
@@ -55,7 +62,14 @@ class MppIcTest {
             "klib 出力が観測対象に含まれること: ${incremental.keys}",
         )
 
-        assertEquals(addedOut, IcTestSupport.outLines(TestKitHarness.build(dir, "clean", *tasks)))
+        // このフィクスチャは build cache が有効。復元された成果物は直前の増分ビルドのものであり
+        // 比較にならないため、clean 側はキャッシュを切って実際にコンパイルさせる
+        val clean = TestKitHarness.build(dir, "clean", *tasks, "--no-build-cache")
+        assertEquals(
+            compileTasks.map { TaskOutcome.SUCCESS },
+            compileTasks.map { clean.task(it)?.outcome },
+        )
+        assertEquals(addedOut, IcTestSupport.outLines(clean))
         assertEquals(
             IcTestSupport.outputDigests(dir, outputDir),
             incremental,

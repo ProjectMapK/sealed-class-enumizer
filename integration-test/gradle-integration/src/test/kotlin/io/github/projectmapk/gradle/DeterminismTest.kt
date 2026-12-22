@@ -114,11 +114,14 @@ class DeterminismTest {
     fun turkishLocaleBuildMatchesDefaultLocaleBytes() {
         val defaultDir = IcTestSupport.prepare(fixtureName, "detloc1-")
         val turkishDir = IcTestSupport.prepare(fixtureName, "detloc2-")
-        val properties = IcTestSupport.readFile(turkishDir, "gradle.properties")
-        TestKitHarness.writeFile(
+        // ロケールを変えるのは Gradle デーモンの JVM であり、既定の実行方式ではコンパイルが別プロセスの
+        // Kotlin デーモン（JVM 引数を引き継がない）で走るため、コンパイラをデーモン内で実行させる
+        TestKitHarness.replaceInFile(
             turkishDir,
             "gradle.properties",
-            properties + "\norg.gradle.jvmargs=-Xmx1g -Duser.language=tr -Duser.country=TR\n",
+            "org.gradle.jvmargs=",
+            "kotlin.compiler.execution.strategy=in-process\n" +
+                "org.gradle.jvmargs=-Duser.language=tr -Duser.country=TR ",
         )
 
         TestKitHarness.build(defaultDir, "compileKotlin")
@@ -167,7 +170,14 @@ class DeterminismTest {
     fun toStringFollowsSupertypeEditAcrossFiles() {
         val dir = IcTestSupport.prepare(fixtureName, "det33-")
         val withToStringFile = "src/main/kotlin/io/github/projectmapk/det/WithToString.kt"
-        assertEquals(expectedOut, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        // このフィクスチャは build cache が有効。復元の往路で初回ビルドの成果物が復元されると
+        // 再コンパイルによる追随を観測できないため、キャッシュを切って毎回コンパイルさせる
+        fun run(): List<String> {
+            val result = TestKitHarness.build(dir, "runMain", "--no-build-cache")
+            assertEquals(TaskOutcome.SUCCESS, result.task(":compileKotlin")?.outcome)
+            return IcTestSupport.outLines(result)
+        }
+        assertEquals(expectedOut, run())
 
         // 親クラスの具象 toString を除去 → Inherited の kind へ label を返す toString が生成される
         TestKitHarness.replaceInFile(
@@ -182,7 +192,7 @@ class DeterminismTest {
                 "TOSTR=PlainObj,Inherited,custom!,Aaa",
                 "NOLABEL=IAE:No enumish entry with label 'X' in S",
             ),
-            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+            run(),
         )
 
         // 復元 → 継承採用（生成しない）へ戻り、基準値と一致する
@@ -192,6 +202,6 @@ class DeterminismTest {
             "    fun placeholderNote(): Int = 1",
             "    override fun toString(): String = \"parent\"",
         )
-        assertEquals(expectedOut, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(expectedOut, run())
     }
 }
