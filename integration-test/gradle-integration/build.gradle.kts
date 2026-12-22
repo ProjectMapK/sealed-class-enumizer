@@ -51,8 +51,9 @@ val testKitHomeRoot = layout.buildDirectory.dir("testkit-homes")
 // 宣言はここだけに置く
 val fixtureDaemonHeapGb = 2
 
-// TestKit の 1 テストは別プロセスの Gradle デーモンと Kotlin デーモンを 1 本ずつ占有するため、
-// 1 つの同時実行がデーモンヒープ 2 本分のメモリを確保する。同時実行数はこれとホストの資源から決める
+// TestKit の 1 テストは別プロセスの Gradle デーモンを 1 本占有する（Kotlin デーモンは全ビルドで共有）。
+// Gradle デーモンはヒープに加えてメタスペースとネイティブ領域を使うため、1 つの同時実行に
+// デーモンヒープ 2 本分のメモリを見込む。同時実行数はこれとホストの資源から決める
 // （`-PtestKitParallelism` で上書き可）
 val memoryPerBuildGb = fixtureDaemonHeapGb * 2
 
