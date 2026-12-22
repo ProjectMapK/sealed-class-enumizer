@@ -12,12 +12,10 @@ class MppSourceSetTest : DiagTestBase() {
     @Test
     fun hmppDerivedSourceSetLeafFailsBuild() {
         val output = failOutput("sweep-mpp-hmpp", "compileKotlinJs")
-        val positioned =
-            output
-                .lineSequence()
-                .filter { it.contains("SwHmppJsLeaf.kt:") && it.contains("e: ") }
-                .toList()
-        assertTrue(positioned.isNotEmpty(), "派生ソースセットの末端にエラーが出ること:\n$output")
+        assertTrue(
+            DiagAsserts.errorLinesIn(output, "SwHmppJsLeaf.kt").isNotEmpty(),
+            "派生ソースセットの末端にエラーが出ること:\n$output",
+        )
     }
 
     // docs/test/ケース04-診断.md DIA-12: metadata コンパイル単独で LABEL_CLASH が発火する

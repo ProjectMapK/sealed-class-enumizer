@@ -15,9 +15,7 @@ class IcCompanionTest {
     // OUT・クラス名（Foo$Companion）不変・復帰でバイト一致
     @Test
     fun case7DefaultCompanionToggleKeepsShape() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic7-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic7-")
         val digests0 = IcTestSupport.classDigests(dir)
         assertTrue(fooCompanionClass in digests0.keys, "自動生成 companion のクラスが存在すること")
 
@@ -27,7 +25,10 @@ class IcCompanionTest {
             "class Foo(val v: Int) : SI",
             "class Foo(val v: Int) : SI {\n    companion object\n}",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         assertTrue(
             fooCompanionClass in IcTestSupport.classDigests(dir).keys,
             "手動 companion でもクラス名は不変",
@@ -39,7 +40,10 @@ class IcCompanionTest {
             "class Foo(val v: Int) : SI {\n    companion object\n}",
             "class Foo(val v: Int) : SI",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         assertEquals(digests0, IcTestSupport.classDigests(dir))
     }
 
@@ -47,9 +51,7 @@ class IcCompanionTest {
     // 修飾名指し側のみ・label / valueOf 不変・旧クラスの stale 掃除
     @Test
     fun case7bNamedCompanionSwitchAffectsQualifiedReferencesOnly() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic7b-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic7b-")
 
         TestKitHarness.replaceInFile(
             dir,
@@ -59,7 +61,7 @@ class IcCompanionTest {
         )
         val failure = TestKitHarness.buildAndFail(dir, "compileKotlin")
         assertTrue(
-            "Companion" in failure.output,
+            DiagAsserts.errorLinesIn(failure.output, "Use.kt").any { "Companion" in it },
             "修飾名 Foo.Companion の名指しが追従を要すること:\n${failure.output}",
         )
 
@@ -69,7 +71,10 @@ class IcCompanionTest {
             "Foo.Companion -> \"foo\"",
             "Foo.Factory -> \"foo\"",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         val keys = IcTestSupport.classDigests(dir).keys
         assertTrue(fooFactoryClass in keys, "Foo\$Factory.class が生成されること")
         assertTrue(fooCompanionClass !in keys, "旧 Foo\$Companion.class の stale が掃除されること")
@@ -79,9 +84,7 @@ class IcCompanionTest {
     // 規則 1（具体型）⇔ 規則 2（SI.Enumish）で切り替わり、private 化は IR-only アクセサで build 成立
     @Test
     fun case7cCompanionVisibilityToggleSwitchesReturnTypeAndAccessor() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic7c-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic7c-")
 
         TestKitHarness.replaceInFile(
             dir,
@@ -104,14 +107,20 @@ class IcCompanionTest {
             "    internal companion object\n",
         )
         val mismatch = TestKitHarness.buildAndFail(dir, "compileKotlin")
-        assertTrue("Enumish" in mismatch.output, "返り値型の切替が型不一致として観測されること:\n${mismatch.output}")
+        assertTrue(
+            DiagAsserts.errorLinesIn(mismatch.output, "TypedUse.kt").any { "Enumish" in it },
+            "返り値型の切替が型不一致として観測されること:\n${mismatch.output}",
+        )
 
         TestKitHarness.writeFile(
             dir,
             IcBasicFixture.TYPED_USE_FILE,
             "package io.github.projectmapk.icfix\n\n// 規則 2 フォールバック後の返り値型（SI.Enumish）に合わせた観測点\nprivate val typedKind: SI.Enumish = Foo(1).asEnumish()\n",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
 
         // private 化 → 規則 2 のまま entries 構築は IR-only アクセサで成立し build も実行も通る。
         // 利用側の kind 名指し（Foo.Companion 枝）は private では言語不能のため else 受けへ追随する
@@ -127,7 +136,10 @@ class IcCompanionTest {
             IcBasicFixture.USE_FILE,
             "package io.github.projectmapk.icfix\n\n// private kind は名指し不能のため else で受ける一時形（#7-c private 化ラウンド）\nfun describe(value: SI): String = when (value.asEnumish()) {\n    Bar -> \"bar\"\n    Outer.Leaf -> \"leaf\"\n    else -> \"foo\"\n}\n",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
 
         // 逆編集で public 具体型（規則 1）へ復帰する
         TestKitHarness.replaceInFile(
@@ -142,7 +154,10 @@ class IcCompanionTest {
             IcBasicFixture.TYPED_USE_FILE,
             "package io.github.projectmapk.icfix\n\n// asEnumish の返り値型（規則 1: 具体型 Foo.Companion）へ静的に依存する観測点\nprivate val typedKind: Foo.Companion = Foo(1).asEnumish()\n",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
     }
 
     // docs/test/ケース06-ビルド動態.md BLD-18: #7-c × 広い末端 = companion internal 化で
@@ -162,7 +177,7 @@ class IcCompanionTest {
         )
         val failure = TestKitHarness.buildAndFail(dir, "compileKotlin")
         assertTrue(
-            "cannot be denoted" in failure.output,
+            DiagFragments.KIND_TYPE_NOT_DENOTABLE in failure.output,
             "ENUMIZE_KIND_TYPE_NOT_DENOTABLE の発火:\n${failure.output}",
         )
 
@@ -179,9 +194,7 @@ class IcCompanionTest {
     // MANUAL_IMPL_OUTSIDE_HIERARCHY が顕在化し、削除で clean バイト一致まで復帰する
     @Test
     fun case12OutsideManualImplToggleRestoresBytes() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic12-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic12-")
         val digests0 = IcTestSupport.classDigests(dir)
 
         TestKitHarness.writeFile(
@@ -196,12 +209,15 @@ class IcCompanionTest {
         )
         val failure = TestKitHarness.buildAndFail(dir, "compileKotlin")
         assertTrue(
-            "implements the generated Enumish" in failure.output,
+            DiagFragments.MANUAL_IMPL_OUTSIDE_HIERARCHY in failure.output,
             "ENUMIZE_MANUAL_IMPL_OUTSIDE_HIERARCHY の発火:\n${failure.output}",
         )
 
         TestKitHarness.deleteFile(dir, IcBasicFixture.ROGUE_FILE)
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         assertEquals(digests0, IcTestSupport.classDigests(dir))
     }
 
@@ -209,9 +225,7 @@ class IcCompanionTest {
     // is 枝要求・非 ABI 編集で安定・復元で clean バイト一致
     @Test
     fun hierarchyInternalManualImplEditKeepsEntries() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic25-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic25-")
         val digests0 = IcTestSupport.classDigests(dir)
         val originalFoo = IcTestSupport.readFile(dir, IcBasicFixture.FOO_FILE)
         val originalUse = IcTestSupport.readFile(dir, IcBasicFixture.USE_FILE)
@@ -236,7 +250,7 @@ class IcCompanionTest {
         )
         val manual = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
         // 手動実装値は kind でないため entries / valueOf / describe の実行時結果は不変
-        assertEquals(baseline, manual)
+        assertEquals(IcBasicFixture.BASELINE_OUT, manual)
         val siGeneratedManual =
             IcTestSupport.classDigests(dir).filterKeys(IcBasicFixture::isSiGenerated)
 
@@ -247,7 +261,10 @@ class IcCompanionTest {
             "// 階層内の手動実装を兼ねる末端（docs/test/ケース06-ビルド動態.md BLD-25 の許容形）",
             "// 階層内の手動実装を兼ねる末端（docs/test/ケース06-ビルド動態.md BLD-25 の許容形。編集ラウンド）",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         assertEquals(
             siGeneratedManual,
             IcTestSupport.classDigests(dir).filterKeys(IcBasicFixture::isSiGenerated),
@@ -256,7 +273,10 @@ class IcCompanionTest {
         // 復元で clean 基準とバイト一致まで戻る
         TestKitHarness.writeFile(dir, IcBasicFixture.FOO_FILE, originalFoo)
         TestKitHarness.writeFile(dir, IcBasicFixture.USE_FILE, originalUse)
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         assertEquals(digests0, IcTestSupport.classDigests(dir))
     }
 
@@ -285,12 +305,10 @@ class IcCompanionTest {
                 !it.startsWith("META-INF/")
             }
 
+        // 既存階層（SI / TI / NB）の出力はどれも SI3 を名前に含まない
         assertTrue(
             changed.isNotEmpty() && changed.all { "/SI3" in it },
             "追加階層の出力のみが書かれること: $changed",
         )
-        assertTrue(changed.none(IcBasicFixture::isTiOutput), "TI 出力は不変であること: $changed")
-        assertTrue(changed.none(IcBasicFixture::isSiGenerated), "SI 生成物は不変であること: $changed")
-        assertTrue(changed.none(IcBasicFixture::isNbGenerated), "NB 生成物は不変であること: $changed")
     }
 }

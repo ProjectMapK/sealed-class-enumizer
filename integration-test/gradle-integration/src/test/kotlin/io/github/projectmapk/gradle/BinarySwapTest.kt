@@ -1,6 +1,6 @@
 package io.github.projectmapk.gradle
 
-import kotlin.io.path.readBytes
+import kotlin.io.path.readText
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.TaskOutcome
@@ -48,7 +48,7 @@ class BinarySwapTest {
             dir.resolve(
                 "consumer/build/classes/kotlin/main/io/github/projectmapk/swapuse/MainKt.class",
             )
-        val constantPoolText = String(mainClass.readBytes(), Charsets.ISO_8859_1)
+        val constantPoolText = mainClass.readText(Charsets.ISO_8859_1)
         assertTrue("getEntries" in constantPoolText, "entries アクセサ呼び出しがメンバー参照のまま残ること")
     }
 

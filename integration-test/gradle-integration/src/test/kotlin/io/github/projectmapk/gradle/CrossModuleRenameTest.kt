@@ -4,45 +4,26 @@ import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
 
 // 改名系の編集の跨 module 波及（docs/test/ケース06-ビルド動態.md BLD-46）: 末端の改名（#6a）・
 // 外側クラスの改名（#6b）・companion の名前付き化（#7-b）が、未追従の consumer へ及ぶ範囲と
 // 追従後の clean 一致を、abi-propagation フィクスチャの展開先コピー上の編集で検証する
 class CrossModuleRenameTest {
-    private companion object {
-        const val ABSORB_APP_SQUARE = "app/src/main/kotlin/io/github/projectmapk/diag/xabapp/Sq.kt"
-        const val ABI_SI = "producer/src/main/kotlin/io/github/projectmapk/abifix/Si.kt"
-        const val ABI_FOO = "producer/src/main/kotlin/io/github/projectmapk/abifix/Foo.kt"
-        const val ABI_AOO = "producer/src/main/kotlin/io/github/projectmapk/abifix/Aoo.kt"
-        const val ABI_OUTER = "producer/src/main/kotlin/io/github/projectmapk/abifix/Outer.kt"
-        const val ABI_AOUTER = "producer/src/main/kotlin/io/github/projectmapk/abifix/AOuter.kt"
-        const val ABI_MID = "producer/src/main/kotlin/io/github/projectmapk/abifix/AMid.kt"
-        const val ABI_TYPED = "consumer/src/main/kotlin/io/github/projectmapk/abiuse/Typed.kt"
-        const val ABI_USE = "consumer/src/main/kotlin/io/github/projectmapk/abiuse/Use.kt"
-        const val ABI_MAIN = "consumer/src/main/kotlin/io/github/projectmapk/abiuse/Main.kt"
-        const val ABI_QUALIFIED =
-            "consumer/src/main/kotlin/io/github/projectmapk/abiuse/Qualified.kt"
-        const val ABI_SHORT_WHEN =
-            "consumer/src/main/kotlin/io/github/projectmapk/abiuse/ShortWhen.kt"
-    }
-
     // docs/test/ケース06-ビルド動態.md BLD-46: #6a 末端改名の跨 module 波及。未追従 consumer の
     // 名指し枝の未解決エラーが同編集の clean と一致し（失敗パリティ）、追従後は並びと label が
     // 変わって valueOf(旧名) が実行時 IAE になり、生成物は同状態 clean とバイト一致・全復元で基準一致
     @Test
     fun renameLeafPropagatesOrderAndLabelAcrossModules() {
-        val dir = IcTestSupport.prepare("abi-propagation", "xm46a-")
+        val dir = IcTestSupport.prepare(AbiPropagationFixture.NAME, "xm46a-")
         TestKitHarness.writeFile(
             dir,
-            ABI_MAIN,
+            AbiPropagationFixture.MAIN_FILE,
             mainWithProbes(valueOfProbeLine("PROBE_FOO", "Foo")),
         )
         val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, ":consumer:runMain"))
         assertEquals(listOf("ENTRIES=Bar,Foo", "KINDS=bar,foo", "PROBE_FOO=Foo"), baseline)
-        val producer0 = IcTestSupport.classDigests(dir, "producer")
-        val consumer0 = IcTestSupport.classDigests(dir, "consumer")
+        val digests0 = AbiPropagationFixture.digests(dir)
 
         // producer の Foo → Aoo（宣言とファイル名を追従。producer 内の他参照は無い）
         renameFooToAoo(dir)
@@ -55,22 +36,22 @@ class CrossModuleRenameTest {
             TaskOutcome.FAILED,
             incrementalFailure.task(":consumer:compileKotlin")?.outcome,
         )
-        val incrementalErrors = fileErrors(incrementalFailure, "Use.kt")
+        val incrementalErrors = DiagAsserts.errorLinesIn(incrementalFailure.output, "Use.kt")
         assertTrue(
             incrementalErrors.isNotEmpty(),
             "Foo 名指しの枝が未解決になること:\n${incrementalFailure.output}",
         )
 
         // 失敗パリティ: 同じ改名済みソースを最初からビルドする clean 側と同一エラー
-        val cleanDir = IcTestSupport.prepare("abi-propagation", "xm46ac-")
+        val cleanDir = IcTestSupport.prepare(AbiPropagationFixture.NAME, "xm46ac-")
         TestKitHarness.writeFile(
             cleanDir,
-            ABI_MAIN,
+            AbiPropagationFixture.MAIN_FILE,
             mainWithProbes(valueOfProbeLine("PROBE_FOO", "Foo")),
         )
         renameFooToAoo(cleanDir)
         val cleanFailure = TestKitHarness.buildAndFail(cleanDir, ":consumer:compileKotlin")
-        assertEquals(fileErrors(cleanFailure, "Use.kt"), incrementalErrors)
+        assertEquals(DiagAsserts.errorLinesIn(cleanFailure.output, "Use.kt"), incrementalErrors)
 
         // consumer の枝を Aoo へ追従 → 並びと label が変化し valueOf("Foo") は実行時 IAE
         val renamedOut =
@@ -91,32 +72,25 @@ class CrossModuleRenameTest {
             renamedOut,
             IcTestSupport.outLines(TestKitHarness.build(cleanDir, ":consumer:runMain")),
         )
-        assertEquals(
-            IcTestSupport.classDigests(cleanDir, "producer"),
-            IcTestSupport.classDigests(dir, "producer"),
-        )
-        assertEquals(
-            IcTestSupport.classDigests(cleanDir, "consumer"),
-            IcTestSupport.classDigests(dir, "consumer"),
-        )
+        assertEquals(AbiPropagationFixture.digests(cleanDir), AbiPropagationFixture.digests(dir))
 
         // 全復元 → 基準の OUT・生成物バイトへ一致
         TestKitHarness.replaceInFile(
             dir,
-            ABI_AOO,
+            AbiPropagationFixture.AOO_FILE,
             "class Aoo(val v: Int) : SI",
             "class Foo(val v: Int) : SI",
         )
-        IcTestSupport.moveFile(dir, ABI_AOO, ABI_FOO)
+        IcTestSupport.moveFile(dir, AbiPropagationFixture.AOO_FILE, AbiPropagationFixture.FOO_FILE)
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "import io.github.projectmapk.abifix.Aoo",
             "import io.github.projectmapk.abifix.Foo",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "Aoo.Companion -> \"foo\"",
             "Foo.Companion -> \"foo\"",
         )
@@ -124,23 +98,21 @@ class CrossModuleRenameTest {
             baseline,
             IcTestSupport.outLines(TestKitHarness.build(dir, ":consumer:runMain")),
         )
-        assertEquals(producer0, IcTestSupport.classDigests(dir, "producer"))
-        assertEquals(consumer0, IcTestSupport.classDigests(dir, "consumer"))
+        assertEquals(digests0, AbiPropagationFixture.digests(dir))
     }
 
     // docs/test/ケース06-ビルド動態.md BLD-46: #6b 外側クラス改名の跨 module 波及は並びのみで、
     // label "Leaf" と valueOf("Leaf") は不変・同状態 clean と生成物バイト一致・復元で基準一致
     @Test
     fun renameOuterKeepsLabelReordersEntriesAcrossModules() {
-        val dir = IcTestSupport.prepare("abi-propagation", "xm46b-")
+        val dir = IcTestSupport.prepare(AbiPropagationFixture.NAME, "xm46b-")
         setupOuterLeaf(dir)
         val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, ":consumer:runMain"))
         assertEquals(
             listOf("ENTRIES=Bar,Foo,Leaf", "KINDS=bar,foo,leaf", "PROBE_LEAF=Leaf"),
             baseline,
         )
-        val producer0 = IcTestSupport.classDigests(dir, "producer")
-        val consumer0 = IcTestSupport.classDigests(dir, "consumer")
+        val digests0 = AbiPropagationFixture.digests(dir)
 
         // Outer → AOuter（consumer の名指し枝も追従）→ FQN 先頭が変わり並びのみ再配置
         renameOuterToAOuter(dir)
@@ -151,34 +123,36 @@ class CrossModuleRenameTest {
         )
 
         // 同状態 clean と生成物バイト一致
-        val cleanDir = IcTestSupport.prepare("abi-propagation", "xm46bc-")
+        val cleanDir = IcTestSupport.prepare(AbiPropagationFixture.NAME, "xm46bc-")
         setupOuterLeaf(cleanDir)
         renameOuterToAOuter(cleanDir)
         assertEquals(
             renamedOut,
             IcTestSupport.outLines(TestKitHarness.build(cleanDir, ":consumer:runMain")),
         )
-        assertEquals(
-            IcTestSupport.classDigests(cleanDir, "producer"),
-            IcTestSupport.classDigests(dir, "producer"),
-        )
-        assertEquals(
-            IcTestSupport.classDigests(cleanDir, "consumer"),
-            IcTestSupport.classDigests(dir, "consumer"),
-        )
+        assertEquals(AbiPropagationFixture.digests(cleanDir), AbiPropagationFixture.digests(dir))
 
         // 復元 → 基準の OUT・生成物バイトへ一致
-        TestKitHarness.replaceInFile(dir, ABI_AOUTER, "class AOuter {", "class Outer {")
-        IcTestSupport.moveFile(dir, ABI_AOUTER, ABI_OUTER)
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.AOUTER_FILE,
+            "class AOuter {",
+            "class Outer {",
+        )
+        IcTestSupport.moveFile(
+            dir,
+            AbiPropagationFixture.AOUTER_FILE,
+            AbiPropagationFixture.OUTER_FILE,
+        )
+        TestKitHarness.replaceInFile(
+            dir,
+            AbiPropagationFixture.USE_FILE,
             "import io.github.projectmapk.abifix.AOuter",
             "import io.github.projectmapk.abifix.Outer",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "AOuter.Leaf -> \"leaf\"",
             "Outer.Leaf -> \"leaf\"",
         )
@@ -186,15 +160,14 @@ class CrossModuleRenameTest {
             baseline,
             IcTestSupport.outLines(TestKitHarness.build(dir, ":consumer:runMain")),
         )
-        assertEquals(producer0, IcTestSupport.classDigests(dir, "producer"))
-        assertEquals(consumer0, IcTestSupport.classDigests(dir, "consumer"))
+        assertEquals(digests0, AbiPropagationFixture.digests(dir))
     }
 
     // docs/test/ケース06-ビルド動態.md BLD-46: #7-b companion 改名の跨 module 波及は修飾名
     // 名指し側のみ（短縮形 when・label・valueOf は不変）。追従で green・復元で基準一致
     @Test
     fun namedCompanionSwitchPropagatesOnlyToQualifiedNamesAcrossModules() {
-        val dir = IcTestSupport.prepare("abi-propagation", "xm46c-")
+        val dir = IcTestSupport.prepare(AbiPropagationFixture.NAME, "xm46c-")
         setupNamedCompanionProbes(dir)
         val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, ":consumer:runMain"))
         assertEquals(
@@ -207,39 +180,46 @@ class CrossModuleRenameTest {
             ),
             baseline,
         )
-        val producer0 = IcTestSupport.classDigests(dir, "producer")
-        val consumer0 = IcTestSupport.classDigests(dir, "consumer")
+        val digests0 = AbiPropagationFixture.digests(dir)
 
         // companion object Factory 化 → 修飾名 Foo.Companion の名指し側だけが壊れる
         TestKitHarness.replaceInFile(
             dir,
-            ABI_FOO,
+            AbiPropagationFixture.FOO_FILE,
             "    companion object\n",
             "    companion object Factory\n",
         )
         val failure = TestKitHarness.buildAndFail(dir, ":consumer:compileKotlin")
         assertEquals(TaskOutcome.SUCCESS, failure.task(":producer:compileKotlin")?.outcome)
         assertTrue(
-            fileErrors(failure, "Qualified.kt").isNotEmpty(),
+            DiagAsserts.errorLinesIn(failure.output, "Qualified.kt").isNotEmpty(),
             "修飾名の val 参照が追従を要すること:\n${failure.output}",
         )
         assertTrue(
-            fileErrors(failure, "Use.kt").isNotEmpty(),
+            DiagAsserts.errorLinesIn(failure.output, "Use.kt").isNotEmpty(),
             "修飾名の when 枝が追従を要すること:\n${failure.output}",
         )
-        assertEquals(emptyList(), fileErrors(failure, "ShortWhen.kt"), "短縮形 when は追従不要のこと")
-        assertEquals(emptyList(), fileErrors(failure, "Main.kt"), "label / valueOf 利用は追従不要のこと")
+        assertEquals(
+            emptyList(),
+            DiagAsserts.errorLinesIn(failure.output, "ShortWhen.kt"),
+            "短縮形 when は追従不要のこと",
+        )
+        assertEquals(
+            emptyList(),
+            DiagAsserts.errorLinesIn(failure.output, "Main.kt"),
+            "label / valueOf 利用は追従不要のこと",
+        )
 
         // 修飾名参照を Foo.Factory へ追従 → OUT は基準と一致（短縮形・label・valueOf 不変）
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "Foo.Companion -> \"foo\"",
             "Foo.Factory -> \"foo\"",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_QUALIFIED,
+            AbiPropagationFixture.QUALIFIED_FILE,
             "private val qualifiedKind: Foo.Companion = Foo.Companion",
             "private val qualifiedKind: Foo.Factory = Foo.Factory",
         )
@@ -260,19 +240,19 @@ class CrossModuleRenameTest {
         // 復元 → 基準の OUT・生成物バイトへ一致
         TestKitHarness.replaceInFile(
             dir,
-            ABI_FOO,
+            AbiPropagationFixture.FOO_FILE,
             "    companion object Factory\n",
             "    companion object\n",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "Foo.Factory -> \"foo\"",
             "Foo.Companion -> \"foo\"",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_QUALIFIED,
+            AbiPropagationFixture.QUALIFIED_FILE,
             "private val qualifiedKind: Foo.Factory = Foo.Factory",
             "private val qualifiedKind: Foo.Companion = Foo.Companion",
         )
@@ -280,32 +260,31 @@ class CrossModuleRenameTest {
             baseline,
             IcTestSupport.outLines(TestKitHarness.build(dir, ":consumer:runMain")),
         )
-        assertEquals(producer0, IcTestSupport.classDigests(dir, "producer"))
-        assertEquals(consumer0, IcTestSupport.classDigests(dir, "consumer"))
+        assertEquals(digests0, AbiPropagationFixture.digests(dir))
     }
 
     // BLD-46 #6a: producer 側の末端改名（宣言とファイル名の追従）
     private fun renameFooToAoo(dir: Path) {
         TestKitHarness.replaceInFile(
             dir,
-            ABI_FOO,
+            AbiPropagationFixture.FOO_FILE,
             "class Foo(val v: Int) : SI",
             "class Aoo(val v: Int) : SI",
         )
-        IcTestSupport.moveFile(dir, ABI_FOO, ABI_AOO)
+        IcTestSupport.moveFile(dir, AbiPropagationFixture.FOO_FILE, AbiPropagationFixture.AOO_FILE)
     }
 
     // BLD-46 #6a: consumer 側の名指し枝の追従
     private fun followUseToAoo(dir: Path) {
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "import io.github.projectmapk.abifix.Foo",
             "import io.github.projectmapk.abifix.Aoo",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "Foo.Companion -> \"foo\"",
             "Aoo.Companion -> \"foo\"",
         )
@@ -316,43 +295,52 @@ class CrossModuleRenameTest {
     private fun setupOuterLeaf(dir: Path) {
         TestKitHarness.writeFile(
             dir,
-            ABI_OUTER,
+            AbiPropagationFixture.OUTER_FILE,
             "package io.github.projectmapk.abifix\n\n" +
                 "// 階層外の外側クラス内ネスト末端（#6b 改名対象 = docs/test/ケース06-ビルド動態.md BLD-46）\n" +
                 "class Outer {\n    data object Leaf : SI\n}\n",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "import io.github.projectmapk.abifix.Foo",
             "import io.github.projectmapk.abifix.Foo\nimport io.github.projectmapk.abifix.Outer",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "    Bar -> \"bar\"",
             "    Bar -> \"bar\"\n    Outer.Leaf -> \"leaf\"",
         )
         TestKitHarness.writeFile(
             dir,
-            ABI_MAIN,
+            AbiPropagationFixture.MAIN_FILE,
             mainWithProbes(valueOfProbeLine("PROBE_LEAF", "Leaf")),
         )
     }
 
     // BLD-46 #6b: 外側クラス改名と consumer の名指し枝の追従
     private fun renameOuterToAOuter(dir: Path) {
-        TestKitHarness.replaceInFile(dir, ABI_OUTER, "class Outer {", "class AOuter {")
-        IcTestSupport.moveFile(dir, ABI_OUTER, ABI_AOUTER)
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.OUTER_FILE,
+            "class Outer {",
+            "class AOuter {",
+        )
+        IcTestSupport.moveFile(
+            dir,
+            AbiPropagationFixture.OUTER_FILE,
+            AbiPropagationFixture.AOUTER_FILE,
+        )
+        TestKitHarness.replaceInFile(
+            dir,
+            AbiPropagationFixture.USE_FILE,
             "import io.github.projectmapk.abifix.Outer",
             "import io.github.projectmapk.abifix.AOuter",
         )
         TestKitHarness.replaceInFile(
             dir,
-            ABI_USE,
+            AbiPropagationFixture.USE_FILE,
             "Outer.Leaf -> \"leaf\"",
             "AOuter.Leaf -> \"leaf\"",
         )
@@ -363,13 +351,13 @@ class CrossModuleRenameTest {
     private fun setupNamedCompanionProbes(dir: Path) {
         TestKitHarness.replaceInFile(
             dir,
-            ABI_FOO,
+            AbiPropagationFixture.FOO_FILE,
             "class Foo(val v: Int) : SI",
             "class Foo(val v: Int) : SI {\n    companion object\n}",
         )
         TestKitHarness.writeFile(
             dir,
-            ABI_QUALIFIED,
+            AbiPropagationFixture.QUALIFIED_FILE,
             "package io.github.projectmapk.abiuse\n\nimport io.github.projectmapk.abifix.Foo\n\n" +
                 "// 修飾名 Foo.Companion への静的依存（companion 改名で追従を要する側 = " +
                 "docs/test/ケース06-ビルド動態.md BLD-46）\n" +
@@ -378,7 +366,7 @@ class CrossModuleRenameTest {
         )
         TestKitHarness.writeFile(
             dir,
-            ABI_SHORT_WHEN,
+            AbiPropagationFixture.SHORT_WHEN_FILE,
             "package io.github.projectmapk.abiuse\n\nimport io.github.projectmapk.abifix.Bar\n" +
                 "import io.github.projectmapk.abifix.Foo\nimport io.github.projectmapk.abifix.SI\n\n" +
                 "// 短縮形の kind-when（companion 改名の影響を受けない側 = " +
@@ -390,7 +378,7 @@ class CrossModuleRenameTest {
         )
         TestKitHarness.writeFile(
             dir,
-            ABI_MAIN,
+            AbiPropagationFixture.MAIN_FILE,
             mainWithProbes(
                 "println(\"OUT:SHORT=\" + entries.joinToString(\",\") { shortKind(it) })",
                 "println(\"OUT:QUALIFIED=\" + qualifiedLabel())",
@@ -414,13 +402,4 @@ class CrossModuleRenameTest {
     private fun valueOfProbeLine(out: String, label: String): String =
         "println(\"OUT:$out=\" + try { SI.Enumish.valueOf(\"$label\").label } " +
             "catch (e: IllegalArgumentException) { \"IAE:\" + e.message })"
-
-    // 失敗パリティ・影響面の照合用: 指定ファイルへ帰属するエラー行を絶対パス差を除いた形で抽出する
-    private fun fileErrors(result: BuildResult, fileName: String): List<String> =
-        result.output
-            .lineSequence()
-            .filter { "e: " in it && fileName in it }
-            .map { it.substring(it.indexOf(fileName)).trim() }
-            .distinct()
-            .toList()
 }

@@ -3,7 +3,6 @@ package io.github.projectmapk.gradle
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Test
 
@@ -35,6 +34,7 @@ class IcRoundsTest {
             "// 新規ファイルで追加される末端（基底不在ラウンドの引き金）\ndata object LeafD : SI\n"
 
     private val accessorFixture = "ic-kind-accessor"
+    private val scShadowLeaf = "ScShadowLeaf.kt"
     private val accessorHiddenFile = "src/main/kotlin/io/github/projectmapk/ickacc/KaHidden.kt"
     private val accessorGeneratedPrefix = "io/github/projectmapk/ickacc/KaSi\$Enumish"
     private val accessorOut =
@@ -124,7 +124,7 @@ class IcRoundsTest {
         TestKitHarness.writeFile(dir, leafDFile, newLeafSource)
         val exhaustiveness = TestKitHarness.buildAndFail(dir, "compileKotlin")
         assertTrue(
-            "exhaustive" in exhaustiveness.output,
+            DiagFragments.LANG_WHEN_NOT_EXHAUSTIVE in exhaustiveness.output,
             "新規ファイルの末端追加で kind-when が非網羅になること:\n${exhaustiveness.output}",
         )
         TestKitHarness.deleteFile(dir, leafDFile)
@@ -142,7 +142,7 @@ class IcRoundsTest {
         )
         val clash = TestKitHarness.buildAndFail(dir, "compileKotlin")
         assertTrue(
-            "Duplicated label" in clash.output,
+            DiagFragments.LABEL_CLASH in clash.output,
             "同一ラウンドで追加した同名末端どうしが LABEL_CLASH になること:\n${clash.output}",
         )
     }
@@ -342,10 +342,18 @@ class IcRoundsTest {
         // 同じ未解決エラー（ScShadowLeaf.kt の行）になる失敗パリティ → 復元
         val scNameSource = IcTestSupport.readFile(dir, scNameFile)
         TestKitHarness.deleteFile(dir, scNameFile)
-        val incrementalErrors = shadowLeafErrors(TestKitHarness.buildAndFail(dir, "compileKotlin"))
+        val incrementalErrors =
+            DiagAsserts.errorLinesIn(
+                TestKitHarness.buildAndFail(dir, "compileKotlin").output,
+                scShadowLeaf,
+            )
         val failDir = IcTestSupport.prepare(scopeFixture, "icscpf-")
         TestKitHarness.deleteFile(failDir, scNameFile)
-        val cleanErrors = shadowLeafErrors(TestKitHarness.buildAndFail(failDir, "compileKotlin"))
+        val cleanErrors =
+            DiagAsserts.errorLinesIn(
+                TestKitHarness.buildAndFail(failDir, "compileKotlin").output,
+                scShadowLeaf,
+            )
         assertTrue(incrementalErrors.isNotEmpty(), "囮の削除で ScShadowLeaf.kt の未解決エラーが出ること")
         assertEquals(cleanErrors, incrementalErrors)
 
@@ -458,14 +466,4 @@ class IcRoundsTest {
         key == "io/github/projectmapk/icscope/ScAliasKt.class" ||
             key == "io/github/projectmapk/icscope/ScAliasMovedKt.class" ||
             key.startsWith("META-INF/")
-
-    // BLD-45 R5 の失敗パリティ用: ScShadowLeaf.kt に帰属するエラー行を
-    // 絶対パス差を除いた形（ファイル名 + 行位置 + 本文）で抽出する
-    private fun shadowLeafErrors(result: BuildResult): List<String> =
-        result.output
-            .lineSequence()
-            .filter { "ScShadowLeaf.kt" in it }
-            .map { it.substring(it.indexOf("ScShadowLeaf.kt")).trim() }
-            .distinct()
-            .toList()
 }

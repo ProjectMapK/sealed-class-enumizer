@@ -9,20 +9,9 @@ import org.gradle.testkit.runner.TaskOutcome
 // 跨 module 可視性の負値（docs/test/ケース05-境界横断.md XMP-13/15/17）。
 // sweep-xm-negative フィクスチャ（producer = 可視性混在 4 階層 + consumer = 未適用）を
 // 1 回の buildAndFail で観測する（producer は成立し consumer 側だけが言語エラーで壊れる）。
-// タスク outcome も検証対象のため BuildResult 自体をクラス内でキャッシュする
+// タスク outcome も検証対象のため、出力ではなく BuildResult を共有する
 class CrossModuleNegativeTest : DiagTestBase() {
-    private var cached: BuildResult? = null
-
-    private fun result(): BuildResult {
-        val current = cached
-        if (current != null) {
-            return current
-        }
-        val built =
-            TestKitHarness.buildAndFail(prepare("sweep-xm-negative"), ":consumer:compileKotlin")
-        cached = built
-        return built
-    }
+    private fun result(): BuildResult = failResult("sweep-xm-negative", ":consumer:compileKotlin")
 
     // 可視性混在の階層を持つ producer 自体は正常にコンパイルされる（負値は消費側のみ）
     @Test

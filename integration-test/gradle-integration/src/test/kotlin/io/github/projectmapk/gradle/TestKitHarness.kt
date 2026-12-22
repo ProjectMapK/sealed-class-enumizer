@@ -17,7 +17,8 @@ import org.gradle.testkit.runner.GradleRunner
 object TestKitHarness {
     private const val COMMON_SETTINGS = "testkit.settings.gradle.kts"
 
-    private fun requiredSystemProperty(key: String): String =
+    // テストタスクが注入するシステムプロパティ（展開先・版・デーモン設定）の取得口
+    fun requiredSystemProperty(key: String): String =
         requireNotNull(System.getProperty(key)) {
             "システムプロパティ $key が未設定（gradle-integration の test タスクが設定する）"
         }

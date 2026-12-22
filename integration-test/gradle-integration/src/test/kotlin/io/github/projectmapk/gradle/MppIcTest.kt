@@ -1,10 +1,5 @@
 package io.github.projectmapk.gradle
 
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.io.path.isRegularFile
-import kotlin.io.path.readBytes
-import kotlin.streams.asSequence
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.gradle.testkit.runner.TaskOutcome
@@ -87,7 +82,7 @@ class MppIcTest {
         TestKitHarness.writeFile(dir, leafCFile, leafCSource)
         val failure = TestKitHarness.buildAndFail(dir, "compileCommonMainKotlinMetadata")
         assertTrue(
-            "exhaustive" in failure.output,
+            DiagFragments.LANG_WHEN_NOT_EXHAUSTIVE in failure.output,
             "common の kind-when が非網羅になること:\n${failure.output}",
         )
     }
@@ -98,7 +93,7 @@ class MppIcTest {
     fun metadataKlibCarriesDeclarationsWithoutEntriesHolder() {
         val dir = IcTestSupport.prepare("ic-mpp", "icmppmeta-")
         TestKitHarness.build(dir, "compileCommonMainKotlinMetadata")
-        val contents = metadataFileContents(dir)
+        val contents = IcTestSupport.outputContents(dir, metadataDir)
         assertTrue(contents.isNotEmpty(), "metadata 出力が存在すること")
 
         assertTrue(
@@ -138,17 +133,5 @@ class MppIcTest {
         val relocated = TestKitHarness.build(dirB, *tasks)
         assertEquals(TaskOutcome.FROM_CACHE, relocated.task(":compileKotlinJvm")?.outcome)
         assertEquals(digestsA, IcTestSupport.outputDigests(dirB, outputDir))
-    }
-
-    // metadata 出力配下の全ファイルをバイト列文字列（ISO_8859_1）として読む（内容検査用）
-    private fun metadataFileContents(dir: Path): Map<String, String> {
-        val root = dir.resolve(metadataDir)
-        if (!Files.isDirectory(root)) return emptyMap()
-        return Files.walk(root).use { paths ->
-            paths
-                .asSequence()
-                .filter { it.isRegularFile() }
-                .associate { it.toString() to String(it.readBytes(), Charsets.ISO_8859_1) }
-        }
     }
 }

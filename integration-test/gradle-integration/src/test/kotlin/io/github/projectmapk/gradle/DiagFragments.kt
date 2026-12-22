@@ -35,7 +35,6 @@ object DiagFragments {
     const val LANG_EXPOSED_SUPER_CLASS = "subclass exposes its"
     const val LANG_ABSTRACT_MEMBER_NOT_IMPLEMENTED = "does not implement abstract"
     const val LANG_MANY_IMPL_MEMBER = "because it inherits multiple interface methods"
-    const val LANG_RETURN_TYPE_CLASH = "return types are incompatible"
     const val LANG_INCONSISTENT_TYPE_ARGS = "has inconsistent values"
     const val LANG_WHEN_NOT_EXHAUSTIVE = "must be exhaustive"
     const val LANG_SEALED_DIFFERENT_MODULE = "different module"

@@ -10,19 +10,11 @@ import org.junit.jupiter.api.Test
 // @Enumize の付与と除去・末端の移設・基底の可視性・階層外クラスの final 化。
 // 末端と基底そのものの編集ケース（#1〜#6）は IcRegressionTest が担う
 class IcHierarchyEditTest {
-    // BASELINE_OUT の一部の行だけを差し替えた期待値を組む（行の並びは固定）
-    private fun expectedOut(vararg overrides: Pair<String, String>): List<String> =
-        IcBasicFixture.BASELINE_OUT.map { line ->
-            overrides.firstOrNull { line.startsWith(it.first) }?.second ?: line
-        }
-
     // docs/test/ケース06-ビルド動態.md BLD-19: #8 label 衝突の 2 形（編集導入 + 別ファイル追加）で
     // LABEL_CLASH が発火し、解消で clean バイト一致まで復帰する
     @Test
     fun case8LabelClashIntroductionAndResolution() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic8-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic8-")
         val digests0 = IcTestSupport.classDigests(dir)
 
         // 形 1: 既存ファイルへの編集導入（Outer 内へ単純名 Foo の末端を追記）
@@ -34,7 +26,7 @@ class IcHierarchyEditTest {
         )
         val clash = TestKitHarness.buildAndFail(dir, "compileKotlin")
         assertTrue(
-            "Duplicated label" in clash.output && "'Foo'" in clash.output,
+            DiagFragments.LABEL_CLASH in clash.output && "'Foo'" in clash.output,
             "編集導入による ENUMIZE_LABEL_CLASH の発火:\n${clash.output}",
         )
         TestKitHarness.replaceInFile(
@@ -43,7 +35,10 @@ class IcHierarchyEditTest {
             "    data object Leaf : SI\n\n    data object Foo : SI",
             "    data object Leaf : SI",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
 
         // 形 2: 新規ファイル追加（報告先 = 当該ラウンドの当事者）
         TestKitHarness.writeFile(
@@ -53,11 +48,14 @@ class IcHierarchyEditTest {
         )
         val clash2 = TestKitHarness.buildAndFail(dir, "compileKotlin")
         assertTrue(
-            "Duplicated label" in clash2.output && "'Foo'" in clash2.output,
+            DiagFragments.LABEL_CLASH in clash2.output && "'Foo'" in clash2.output,
             "ファイル追加による ENUMIZE_LABEL_CLASH の発火:\n${clash2.output}",
         )
         TestKitHarness.deleteFile(dir, IcBasicFixture.DUP_FILE)
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         assertEquals(digests0, IcTestSupport.classDigests(dir))
     }
 
@@ -65,9 +63,7 @@ class IcHierarchyEditTest {
     // 並び再計算・除去で復帰バイト一致
     @Test
     fun case9IntermediateSealedInsertionAndRemoval() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic9-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic9-")
         val siGenerated0 = IcTestSupport.classDigests(dir).filterKeys(IcBasicFixture::isSiGenerated)
 
         TestKitHarness.writeFile(
@@ -82,7 +78,7 @@ class IcHierarchyEditTest {
             "data object Bar : Mid",
         )
         assertEquals(
-            expectedOut("ENTRIES=" to "ENTRIES=Foo,Bar,Leaf"),
+            IcBasicFixture.expectedOut("ENTRIES=" to "ENTRIES=Foo,Bar,Leaf"),
             IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
         )
 
@@ -93,7 +89,10 @@ class IcHierarchyEditTest {
             "data object Bar : Mid",
             "data object Bar : SI",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         assertEquals(
             siGenerated0,
             IcTestSupport.classDigests(dir).filterKeys(IcBasicFixture::isSiGenerated),
@@ -104,9 +103,7 @@ class IcHierarchyEditTest {
     // dirty にしない（P3 の dirty 税なし = V7）
     @Test
     fun case10UnrelatedEditDoesNotDirtyHierarchies() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic10-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic10-")
         val times0 = IcTestSupport.classTimes(dir)
 
         TestKitHarness.replaceInFile(
@@ -115,7 +112,10 @@ class IcHierarchyEditTest {
             "fun unrelatedHelper(): Int = 41",
             "fun unrelatedHelper(): Int = 42",
         )
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         val changed = IcTestSupport.changedKeys(times0, IcTestSupport.classTimes(dir))
         assertTrue(
             "${IcBasicFixture.CLASS_PREFIX}/UnrelatedKt.class" in changed,
@@ -130,9 +130,7 @@ class IcHierarchyEditTest {
     // clean バイト一致
     @Test
     fun enumizeToggleSweepsStaleAndRestoresBytes() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic23t-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic23t-")
         val digests0 = IcTestSupport.classDigests(dir)
         val originalUse = IcTestSupport.readFile(dir, IcBasicFixture.USE_FILE)
         val originalMain = IcTestSupport.readFile(dir, IcBasicFixture.MAIN_FILE)
@@ -179,7 +177,10 @@ class IcHierarchyEditTest {
         )
         TestKitHarness.writeFile(dir, IcBasicFixture.USE_FILE, originalUse)
         TestKitHarness.writeFile(dir, IcBasicFixture.MAIN_FILE, originalMain)
-        assertEquals(baseline, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        assertEquals(
+            IcBasicFixture.BASELINE_OUT,
+            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
+        )
         assertEquals(digests0, IcTestSupport.classDigests(dir))
     }
 
@@ -187,11 +188,7 @@ class IcHierarchyEditTest {
     // entries の並びだけが変わり label / valueOf は不変
     @Test
     fun leafMoveIntoBaseBodyReordersEntriesKeepsLabel() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic26-")
-        assertEquals(
-            IcBasicFixture.BASELINE_OUT,
-            IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
-        )
+        val dir = IcBasicFixture.prepareBaseline("ic26-")
 
         TestKitHarness.deleteFile(dir, IcBasicFixture.BAR_FILE)
         TestKitHarness.replaceInFile(
@@ -214,7 +211,7 @@ class IcHierarchyEditTest {
         )
         // FQN が p.Bar → p.SI.Bar へ変わり並びが再配置（Foo < Outer.Leaf < SI.Bar）
         assertEquals(
-            expectedOut("ENTRIES=" to "ENTRIES=Foo,Leaf,Bar"),
+            IcBasicFixture.expectedOut("ENTRIES=" to "ENTRIES=Foo,Leaf,Bar"),
             IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")),
         )
     }
@@ -223,9 +220,7 @@ class IcHierarchyEditTest {
     // OUT・順序・末端側生成物バイトとも不変
     @Test
     fun baseVisibilityEditKeepsOrderAndOutputs() {
-        val dir = IcTestSupport.prepare(IcBasicFixture.NAME, "ic27-")
-        val baseline = IcTestSupport.outLines(TestKitHarness.build(dir, "runMain"))
-        assertEquals(IcBasicFixture.BASELINE_OUT, baseline)
+        val dir = IcBasicFixture.prepareBaseline("ic27-")
         val digests0 = IcTestSupport.classDigests(dir)
 
         TestKitHarness.replaceInFile(
@@ -243,7 +238,7 @@ class IcHierarchyEditTest {
         )
         val second = TestKitHarness.build(dir, "runMain")
 
-        assertEquals(baseline, IcTestSupport.outLines(second))
+        assertEquals(IcBasicFixture.BASELINE_OUT, IcTestSupport.outLines(second))
         val digests1 = IcTestSupport.classDigests(dir)
         val leafKeys = { key: String ->
             key.startsWith("${IcBasicFixture.CLASS_PREFIX}/Foo") ||
