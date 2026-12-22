@@ -23,12 +23,22 @@ object MavenHarness {
 
     private val fixtureWorkRoot: Path = Path.of(requiredSystemProperty("enumizer.fixtureWorkRoot"))
 
+    // コンパイルは Maven のプロセス内で行わせる。kotlin-maven-plugin の既定では Kotlin デーモンが
+    // 別プロセスで起動し、ビルドの終了後も残って隔離リポジトリ（build 配下）の jar を開いたままにする
     private val mavenConfig =
         listOf(
                 "-Dkotlin.version=${requiredSystemProperty("enumizer.kotlinVersion")}",
                 "-Denumizer.version=${requiredSystemProperty("enumizer.version")}",
+                "-Dkotlin.compiler.daemon=false",
             )
             .joinToString("\n", postfix = "\n")
+
+    // 本プラグインの成果物を複製済みの隔離リポジトリ。複製はテスト実行につき 1 回で足りる
+    // （公開は test タスクの前段で済んでおり、実行中には変わらない）
+    private val seededLocalRepo: Path by lazy {
+        seedLocalRepository()
+        mavenLocalRepo
+    }
 
     private val fixturesRoot: Path =
         Path.of(
@@ -64,7 +74,6 @@ object MavenHarness {
     // 落ちるため、シェルスクリプト経由にするとホストによって起動できない）。
     // JVM はテストと同じもの（toolchain）を使う
     fun run(projectDir: Path, vararg arguments: String): MavenResult {
-        seedLocalRepository()
         val command =
             listOf(
                 javaExecutable().toString(),
@@ -78,7 +87,7 @@ object MavenHarness {
                 "-B",
                 "-ntp",
                 // ローカルリポジトリはテスト専用の場所へ隔離する（docs/test/フィクスチャ構成.md §6）。
-                "-Dmaven.repo.local=$mavenLocalRepo",
+                "-Dmaven.repo.local=$seededLocalRepo",
             ) + arguments
         val process =
             ProcessBuilder(command).directory(projectDir.toFile()).redirectErrorStream(true).start()
