@@ -51,12 +51,12 @@ jobs:
           set -euo pipefail
           current=$(sed -n 's/^enumizerVersion=//p' gradle.properties)
           version="${INPUT_VERSION:-${current%-SNAPSHOT}}"
-          case "$version" in
-            *-SNAPSHOT)
-              echo "::error::release version must not be a development version: $version"
-              exit 1
-              ;;
-          esac
+          # 自版は <major>.<minor>.<patch> の 3 成分に限る。版表記の同期（syncVersionMentions）と
+          # 公開後の次版の算出（publish.yml）がこの形を前提にしており、-SNAPSHOT もここで弾かれる
+          if ! printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::release version must be <major>.<minor>.<patch>: $version"
+            exit 1
+          fi
           sed -i "s/^enumizerVersion=.*/enumizerVersion=$version/" gradle.properties
           # 配布物を説明する文書の版表記は、リリース版を宣言している間だけ同期対象になる。
           # ここで走らせておかないと公開ゲートの checkVersionMentions で落ちる
