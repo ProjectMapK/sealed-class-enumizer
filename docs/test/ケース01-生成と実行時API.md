@@ -27,6 +27,7 @@ K9 の表記変種（import 別名・FQN・star import・typealias）と診断�
 |---|---|---|---|---|
 | API-12 | K3=全種別 × K6=自動生成 | 10 種別末端（data class/data object/object/final class/open/abstract/interface/fun interface/enum/value class）で 1 末端=1 kind・label=単純名・object 系=自身/他=companion（自動生成 companion 含む） | ZooTest#oneKindPerLeafAcrossAllShapes | V3・V10 |
 | API-13 | K15=多段サブタイプ × K5=探索境界（下方向） | 吸収: open 直下・多段・object サブタイプ・interface 第三者実装（default asEnumish の JVM lowering 込み）・テスト内無名 object 実装・テスト内 local class 実装・末端 interface への委譲実装（`: IfaceLeaf by impl`）・非 sealed 末端配下の sealed 部分階層（探索が末端で止まり中間・末端とも自 kind を持たない）は kind 新設せず entries 不変・asEnumish 継承 | ZooTest#subtypesAreAbsorbedIntoLeafKinds | V10・AK 非発火→ケース04・基底直接委譲は DIA-69 |
+| API-58 | K10=サブタイプによる asEnumish の明示 override × 宣言順 | 末端（明示 companion）より前に宣言されたサブタイプが asEnumish を明示 override してもコンパイルが成立（override 元の探索が STATUS 中に末端のスコープを引き、companion の status が未解決の時点でシグネチャ構築が走る構成）・末端の asEnumish は明示 companion の型（規則 1）のまま・kind は不変 | ZooTest#subtypeDeclaredBeforeLeafMayOverrideAsEnumish | 返り値型の規則→ケース02 |
 | API-14 | K3=非 final 末端 | 非 final 末端の enumizedClass=分類代表（実行時クラスと不一致可） | ZooTest#enumizedClassIsRepresentativeForOpenLeaves | V10 |
 | API-15 | K3=interface 末端下限 | 実装者ゼロの interface 末端（Ghost・自動 companion）も entries 掲載 | ZooTest#implementorlessInterfaceLeafHasKind | V10 |
 | API-16 | O4=値 when | 値 when の is 末端枝がサブタイプを被覆（sealed 地力） | ZooTest#valueWhenCoversSubtypesByLeafBranch | V10 |

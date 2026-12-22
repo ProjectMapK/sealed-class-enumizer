@@ -6,6 +6,7 @@ import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeLabelCase
 import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeNames
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.EffectiveVisibility
+import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.caches.FirCache
 import org.jetbrains.kotlin.fir.caches.createCache
@@ -30,6 +31,7 @@ import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirEnumEntrySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
+import org.jetbrains.kotlin.fir.toEffectiveVisibility
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.ConeStarProjection
 import org.jetbrains.kotlin.fir.types.ConeTypeProjection
@@ -185,20 +187,40 @@ class EnumizeHierarchyResolver(
         val enumishType = generatedEnumishClassId(base).constructClassLikeType()
         if (leaf.classKind == ClassKind.OBJECT) return leaf.defaultType()
         val companion = leaf.companionObjectSymbol ?: return enumishType
-        if (companion.isGeneratedByEnumize) return companion.defaultType()
-        return if (effectiveVisibilityAtLeast(companion, leaf)) companion.defaultType()
+        return if (companionIsAsVisibleAsLeaf(companion, leaf)) companion.defaultType()
         else enumishType
+    }
+
+    // 規則 1 の判定。companion の実効可視性は「末端の実効可視性」と「companion 自身の宣言可視性」の
+    // 下限のため、末端以上かどうかは companion の宣言可視性だけで決まる。
+    // 宣言可視性は raw な status から読む。asEnumish のシグネチャ構築は STATUS 中にも走り
+    // （末端のサブタイプが同名メンバーを宣言していると、その override 探索が末端のスコープを引く）、
+    // その時点では末端の status が解決済みでも、ネストした companion の status は未解決でありうる
+    fun companionIsAsVisibleAsLeaf(
+        companion: FirRegularClassSymbol,
+        leaf: FirRegularClassSymbol,
+    ): Boolean {
+        // 生成 companion は宣言 public であり、実効可視性が末端を下回らない
+        if (companion.isGeneratedByEnumize) return true
+        // 可視性修飾子の無い宣言は raw では未確定（Unknown）で、分類子の既定は public
+        val declared =
+            companion.rawStatus.visibility.takeUnless { it == Visibilities.Unknown }
+                ?: Visibilities.Public
+        return declared
+            .toEffectiveVisibility(leaf, forClass = true)
+            .isAtLeast(leaf.resolvedStatus.effectiveVisibility)
     }
 
     fun effectiveVisibilityAtLeast(
         target: FirClassLikeSymbol<*>,
         reference: FirClassLikeSymbol<*>,
-    ): Boolean {
-        val relation =
-            target.resolvedStatus.effectiveVisibility.relation(
-                reference.resolvedStatus.effectiveVisibility,
-                session.typeContext,
-            )
+    ): Boolean =
+        target.resolvedStatus.effectiveVisibility.isAtLeast(
+            reference.resolvedStatus.effectiveVisibility,
+        )
+
+    private fun EffectiveVisibility.isAtLeast(other: EffectiveVisibility): Boolean {
+        val relation = relation(other, session.typeContext)
         return relation == EffectiveVisibility.Permissiveness.SAME ||
             relation == EffectiveVisibility.Permissiveness.MORE
     }

@@ -10,6 +10,12 @@ for what each part means.
 
 ## [Unreleased]
 
+### Fixed
+
+- #125: The compiler no longer crashes with "Unexpected status" when a subtype of a leaf declares
+  a member named `asEnumish` (for example, an implementation of an interface leaf that overrides
+  it) and that leaf has an explicitly declared companion object.
+
 ## [2.5.0-0.1.5]
 
 ### Fixed
