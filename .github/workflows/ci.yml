@@ -1,7 +1,7 @@
 # CI。基本は ubuntu（ルート build / integration-test のモジュールビルド /
 # TestKit の分割実行 / Maven ビルド）で、OS 分岐は必要な範囲のみ: macos = Apple ターゲットのネイティブツールチェーン確認
-# （ルート build と公開可能ターゲットの検査）・windows = mingwX64 の実行テストのみ（native の box 実行はホスト依存ゲートで
-# Windows でしか走らない）。main への push では加えて依存グラフを登録する。
+# （ルート build と公開可能ターゲットの検査）・windows = mingwX64 の実行テストのみ（native の box 実行は
+# ホストのターゲットに限られ、mingwX64 は Windows でしか走らない）。main への push では加えて依存グラフを登録する。
 # アクションはコミットハッシュで固定する（末尾コメントの vX.Y.Z は参照用。更新は Dependabot が追随する）。
 #
 # キャッシュの保存は main でのみ行い、PR では復元だけにする（setup-gradle の既定と揃える）。PR の ref へ
@@ -46,7 +46,9 @@ on:
 permissions:
   contents: read
 
-# main の push はコミット毎に結果が要る（後続の push で取り消すと、そのコミットを通した記録が残らない）。
+# main の push はコミット毎に結果が要る（後続の push で取り消すと、そのコミットを通した記録が残らない）ため、
+# 実行中の実行は取り消さない。ただし同じグループで待機できるのは 1 本であり、実行中の実行がある間に
+# push が 2 回続くと、待機していた方は後続に置き換えられて結果を残さない。
 # PR は最新の push の結果だけが要るため取り消す
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
