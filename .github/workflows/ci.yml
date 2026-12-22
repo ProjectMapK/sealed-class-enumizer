@@ -117,17 +117,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      cache-key: ${{ steps.cache.outputs.cache-primary-key }}
+      cache-key: ${{ steps.key.outputs.value }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 共有キャッシュのキー。入力は依存を決めるビルド定義（フィクスチャは親ビルドの依存を変えないため
+      # 除く）。gradle.properties は自版（enumizerVersion）の行を除いて読む: 版宣言と次版への更新は
+      # 依存を変えず、キーを変えると同じ内容のアーカイブを作り直して保存することになる
+      - name: Compute the shared dependency cache key
+        id: key
+        run: |
+          set -euo pipefail
+          hash=$(
+            git ls-files -z -- '*.gradle.kts' 'gradle.properties' '*/gradle.properties' \
+              gradle/libs.versions.toml gradle/wrapper/gradle-wrapper.properties \
+              ':(exclude)*/src/test/resources/fixtures/*' |
+              LC_ALL=C sort -z |
+              while IFS= read -r -d '' file; do
+                printf '== %s\n' "$file"
+                sed '/^enumizerVersion=/d' "$file"
+              done | sha256sum | cut -d ' ' -f 1
+          )
+          echo "value=gradle-configuration-v2-$hash" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
           path: .gradle/ci-gradle-dependencies.tar
-          key: >-
-            gradle-configuration-v1-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties',
-            'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '!**/src/test/resources/fixtures/**') }}
+          key: ${{ steps.key.outputs.value }}
           enableCrossOsArchive: true
           lookup-only: true
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -164,7 +180,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         with:
           path: .gradle/ci-gradle-dependencies.tar
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.key.outputs.value }}
           enableCrossOsArchive: true
 
   build:
