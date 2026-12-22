@@ -23,8 +23,6 @@ import org.jetbrains.kotlin.fir.expressions.FirEnumEntryDeserializedAccessExpres
 import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.extensions.FirDeclarationPredicateRegistrar
 import org.jetbrains.kotlin.fir.extensions.FirExtensionSessionComponent
-import org.jetbrains.kotlin.fir.extensions.extensionService
-import org.jetbrains.kotlin.fir.extensions.extensionSessionComponents
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.resolve.defaultType
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
@@ -327,8 +325,5 @@ class EnumizeHierarchyResolver(
 }
 
 // セッション単一の階層照会コンポーネントへの入口（registrar が登録する）
-val FirSession.enumizeHierarchyResolver: EnumizeHierarchyResolver
-    get() =
-        extensionService.extensionSessionComponents
-            .filterIsInstance<EnumizeHierarchyResolver>()
-            .single()
+val FirSession.enumizeHierarchyResolver: EnumizeHierarchyResolver by
+    FirSession.sessionComponentAccessor()

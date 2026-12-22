@@ -47,10 +47,6 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
     private val tracker: EnumizeRawSupertypeTracker
         get() = resolver.tracker
 
-    // 生成 Enumish → その生成 Companion。FirCompanionGenerationTransformer はソース宣言しか走査せず、
-    // 生成クラスには companionObjectSymbol を連結しないため、生成時に自前で構築・連結して同一インスタンスを返す
-    private val enumishCompanions = HashMap<FirRegularClassSymbol, FirRegularClassSymbol>()
-
     override fun FirDeclarationPredicateRegistrar.registerPredicates() {
         register(EnumizePredicates.ENUMIZE)
     }
@@ -88,7 +84,8 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
                     ownerSymbol.fir,
                 ) -> generateEnumishClass(ownerSymbol)
             name != SpecialNames.DEFAULT_NAME_FOR_COMPANION_OBJECT -> null
-            isGeneratedEnumish(ownerSymbol) -> enumishCompanionOf(ownerSymbol)
+            // 生成 Enumish の companion は Enumish の構築時に連結済み
+            isGeneratedEnumish(ownerSymbol) -> ownerSymbol.companionObjectSymbol
             else ->
                 companionGenerationBase(ownerSymbol)?.let { generateLeafCompanion(ownerSymbol, it) }
         }
@@ -286,27 +283,26 @@ class EnumizeDeclarationGenerationExtension(session: FirSession) :
                 modality = Modality.SEALED
                 superType(EnumizeNames.ENUMISH_CLASS_ID.constructClassLikeType())
             }
-        enumish.replaceCompanionObjectSymbol(enumishCompanionOf(enumish.symbol))
+        enumish.replaceCompanionObjectSymbol(generateEnumishCompanion(enumish.symbol))
         // 継承者一覧の lazy 登録（V1）。計算は登録せず遅延し、実際の列挙は網羅性検査以降に走る（docs/コンパイラプラグイン設計01.md §5.2）
         enumish.setSealedClassInheritors { resolver.computeGeneratedEnumishInheritors(base) }
         return enumish.symbol
     }
 
-    // 生成 Enumish の companion は、ネスト分類子としての要求（generateNestedClassLikeDeclaration）と
-    // Enumish 自身への連結の両方から引かれるため、階層ごとに 1 インスタンスを作って共有する
-    private fun enumishCompanionOf(enumish: FirRegularClassSymbol): FirRegularClassSymbol =
-        enumishCompanions.getOrPut(enumish) {
-            val companion =
-                createCompanionObject(enumish, EnumizeKey) {
-                    superType(
-                        EnumizeNames.ENUMISH_COMPANION_CLASS_ID.constructClassLikeType(
-                            arrayOf<ConeTypeProjection>(enumish.classId.constructClassLikeType()),
-                        ),
-                    )
-                }
-            EnumizeOwnerGeneratorPatch.stamp(companion, this)
-            companion.symbol
-        }
+    // FirCompanionGenerationTransformer はソース宣言しか走査せず、生成クラスには companionObjectSymbol を
+    // 連結しないため、Enumish の構築時に companion も構築して自前で連結する（docs/コンパイラプラグイン設計01.md §5.1）
+    private fun generateEnumishCompanion(enumish: FirRegularClassSymbol): FirRegularClassSymbol {
+        val companion =
+            createCompanionObject(enumish, EnumizeKey) {
+                superType(
+                    EnumizeNames.ENUMISH_COMPANION_CLASS_ID.constructClassLikeType(
+                        arrayOf<ConeTypeProjection>(enumish.classId.constructClassLikeType()),
+                    ),
+                )
+            }
+        EnumizeOwnerGeneratorPatch.stamp(companion, this)
+        return companion.symbol
+    }
 
     // supertype transformer はプラグイン生成の companion を訪問しないため、生成 Enumish と同様に
     // supertype を生成時へ直接指定する（docs/コンパイラプラグイン設計01.md §5.1）。候補判定の誤検知時は解決済み supertype による

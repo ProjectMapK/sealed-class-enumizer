@@ -26,6 +26,10 @@ for what each part means.
   now fails with a message that names the cause and the Kotlin version in use. Previously it
   failed with an unrelated `NullPointerException` from the compiler.
 
+### Internal
+
+- #125: Refactored the compiler plugin and removed redundant work from its per-class checks.
+
 ## [2.5.0-0.1.5]
 
 ### Fixed
