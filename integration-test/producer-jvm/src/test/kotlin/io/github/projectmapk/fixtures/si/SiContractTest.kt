@@ -4,6 +4,7 @@ import io.github.projectmapk.fixtures.enumleaf.Command
 import io.github.projectmapk.sealedClassEnumizer.Enumish
 import io.github.projectmapk.sealedClassEnumizer.EnumishCompanion
 import io.github.projectmapk.sealedClassEnumizer.label
+import java.util.Collections
 import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,6 +34,18 @@ class SiContractTest {
     @Test
     fun entriesAreMemoized() {
         assertSame(SI.Enumish.entries, SI.Enumish.entries)
+    }
+
+    // docs/test/ケース01-生成と実行時API.md API-59: entries は共有インスタンスのため変更を受け付けない。
+    // Kotlin からは MutableList へのダウンキャスト自体が成立せず、Java の API 越しの変更操作は例外になる
+    @Test
+    fun entriesRejectModification() {
+        val entries = SI.Enumish.entries
+        assertFailsWith<ClassCastException> {
+            @Suppress("UNCHECKED_CAST") (entries as MutableList<SI.Enumish>)
+        }
+        assertFailsWith<UnsupportedOperationException> { Collections.reverse(entries) }
+        assertEquals(listOf<SI.Enumish>(SI.Bar, SI.Foo), SI.Enumish.entries)
     }
 
     // docs/test/ケース01-生成と実行時API.md API-03: 完全一致のみ解決し、失敗は

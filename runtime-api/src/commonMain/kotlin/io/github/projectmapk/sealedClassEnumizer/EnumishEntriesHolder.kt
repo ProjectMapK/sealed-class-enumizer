@@ -22,8 +22,11 @@ abstract class EnumishEntriesHolder<T : Enumish> {
     /** Creates the entries in compiler-provided inheritor order; called once on first access. */
     protected abstract fun createEntries(): List<T>
 
-    /** All kinds of the hierarchy; built once on first access, then reused. */
-    val entries: List<T> by lazy { createEntries() }
+    /**
+     * All kinds of the hierarchy; built once on first access, then reused. The list is read-only:
+     * it is shared by every caller, so attempts to modify it fail.
+     */
+    val entries: List<T> by lazy { EnumishEntries(createEntries()) }
 
     /**
      * Returns the first kind whose label equals [label], or `null`. Labels are unique per hierarchy

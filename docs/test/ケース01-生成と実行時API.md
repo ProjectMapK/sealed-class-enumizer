@@ -11,6 +11,7 @@ K9 の表記変種（import 別名・FQN・star import・typealias）と診断�
 |---|---|---|---|---|
 | API-01 | K1=SI × kind 解決 2 分岐 | 値→kind の全経路（asEnumish / entries / valueOf）が同一シングルトンへ収束・class 系=companion / object=自身・kind 同一性は `===`・異インスタンスも単一 kind | SiContractTest#entriesHoldKindSingletons | V1 |
 | API-02 | K15=遅延初期化 | entries は毎回同一 List 参照（lazy 一度・memoize） | SiContractTest#entriesAreMemoized | V2-b |
+| API-59 | O1=entries の変更不能 | entries は共有インスタンスであり変更を受け付けない: Kotlin からは MutableList へのダウンキャスト自体が成立せず（ClassCastException）、Java の API 越しの変更操作は UnsupportedOperationException・内容は不変 | SiContractTest#entriesRejectModification | Java 観測・全ターゲット→ケース05 XMP-51/52 |
 | API-03 | O1=valueOf 契約 | 完全一致のみ解決（部分一致・大小無視・空/空白は不一致）・失敗は IllegalArgumentException で文言 `No enumish entry with label 'X' in SI`（simpleName）・valueOfOrNull は null | SiContractTest#valueOfContractAndFailureMessage | 文言の全プラットフォーム一致→ケース05 |
 | API-04 | O1=往復整合 | 全 entries で valueOf(label) 往復一致・enumishCompanion 経由でも同一 | SiContractTest#valueOfRoundTripsAllEntries | — |
 | API-05 | O1=label | label 拡張=kind label・asEnumish().label が確実な取得経路 | SiContractTest#labelExtensionReadsKindLabel | — |

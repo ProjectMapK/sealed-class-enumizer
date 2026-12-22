@@ -19,6 +19,9 @@ for what each part means.
   name as the hierarchy type from another package (such as a composable function `Icon` next to a
   `sealed interface Icon`). Previously they received no generated API and failed with an "abstract
   member not implemented" error.
+- #125: `entries` is now read-only. Previously the shared list could be modified through a cast to
+  `MutableList` or from Java (`Collections.sort`, `List.set`), which changed `entries` and
+  `valueOf` for every caller.
 
 ## [2.5.0-0.1.5]
 
