@@ -15,6 +15,10 @@ for what each part means.
 - #125: The compiler no longer crashes with "Unexpected status" when a subtype of a leaf declares
   a member named `asEnumish` (for example, an implementation of an interface leaf that overrides
   it) and that leaf has an explicitly declared companion object.
+- #125: Leaves are now recognized when their file imports a function or property that has the same
+  name as the hierarchy type from another package (such as a composable function `Icon` next to a
+  `sealed interface Icon`). Previously they received no generated API and failed with an "abstract
+  member not implemented" error.
 
 ## [2.5.0-0.1.5]
 
