@@ -176,6 +176,8 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
+          # 中身は圧縮済みの jar であり、再圧縮しても縮まず時間だけ掛かる
+          compression-level: 0
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         with:
