@@ -447,7 +447,11 @@ jobs:
   # 必須チェックはこの 1 本へ集約する。
   # matrix を含む個別のジョブ名を必須チェックとして列挙すると、shard 数の変更で保護設定側が
   # 存在しない名前を要求し、マージ不能または無防備のどちらかへ静かに倒れるため。
-  # ビルド入力に変更が無い PR では needs のジョブがスキップされるが、それは成功として扱う
+  # 判定は許可リストで行い、各ジョブの結果が「その実行で取るべき唯一の値」と一致することを求める
+  # （失敗を表す値の列挙では、ランナーが割り当てられず実行されなかったジョブを取りこぼす）。
+  # 取るべき値は changes の出力から決まる: ビルド系は build が true なら success・false なら skipped、
+  # version-mentions と changelog は各ジョブの if が真なら success・偽なら skipped。
+  # needs のジョブ・その if・changes の出力を変更した場合は、この対応も合わせて変更すること
   ci-gate:
     if: always()
     needs:
@@ -465,12 +469,64 @@ jobs:
     timeout-minutes: 5
     steps:
       - env:
-          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          BUILD: ${{ needs.changes.outputs.build }}
+          VERSION_MENTIONS: ${{ needs.changes.outputs.versionMentions }}
+          CHANGELOG: ${{ needs.changes.outputs.changelog }}
+          RESULT_CHANGES: ${{ needs.changes.result }}
+          RESULT_PRIME_GRADLE_DEPENDENCIES: ${{ needs.prime-gradle-dependencies.result }}
+          RESULT_BUILD: ${{ needs.build.result }}
+          RESULT_INTEGRATION_MODULES: ${{ needs.integration-modules.result }}
+          RESULT_INTEGRATION_TESTKIT: ${{ needs.integration-testkit.result }}
+          RESULT_INTEGRATION_MAVEN: ${{ needs.integration-maven.result }}
+          RESULT_BUILD_MACOS: ${{ needs.build-macos.result }}
+          RESULT_NATIVE_WINDOWS: ${{ needs.native-windows.result }}
+          RESULT_VERSION_MENTIONS: ${{ needs.version-mentions.result }}
+          RESULT_CHANGELOG: ${{ needs.changelog.result }}
         run: |
-          if [ "$FAILED" = "true" ]; then
-            echo "::error::one or more jobs failed or were cancelled"
-            exit 1
+          failed=0
+          # expect <ジョブ名> <取るべき結果> <実際の結果>
+          expect() {
+            if [ "$3" = "$2" ]; then
+              echo "ok: $1 = '$3'"
+            else
+              echo "::error::$1: expected '$2' but was '$3'"
+              failed=1
+            fi
+          }
+
+          echo "changes outputs: build='$BUILD' versionMentions='$VERSION_MENTIONS' changelog='$CHANGELOG'"
+          expect changes success "$RESULT_CHANGES"
+
+          case "$BUILD" in
+            true) build_expected=success ;;
+            false) build_expected=skipped ;;
+            *)
+              echo "::error::changes.outputs.build must be 'true' or 'false' but was '$BUILD'"
+              failed=1
+              build_expected=success
+              ;;
+          esac
+          expect prime-gradle-dependencies "$build_expected" "$RESULT_PRIME_GRADLE_DEPENDENCIES"
+          expect build "$build_expected" "$RESULT_BUILD"
+          expect integration-modules "$build_expected" "$RESULT_INTEGRATION_MODULES"
+          expect integration-testkit "$build_expected" "$RESULT_INTEGRATION_TESTKIT"
+          expect integration-maven "$build_expected" "$RESULT_INTEGRATION_MAVEN"
+          expect build-macos "$build_expected" "$RESULT_BUILD_MACOS"
+          expect native-windows "$build_expected" "$RESULT_NATIVE_WINDOWS"
+
+          if [ "$VERSION_MENTIONS" = "true" ] && [ "$BUILD" != "true" ]; then
+            expect version-mentions success "$RESULT_VERSION_MENTIONS"
+          else
+            expect version-mentions skipped "$RESULT_VERSION_MENTIONS"
           fi
+
+          if [ "$CHANGELOG" = "true" ]; then
+            expect changelog success "$RESULT_CHANGELOG"
+          else
+            expect changelog skipped "$RESULT_CHANGELOG"
+          fi
+
+          exit "$failed"
 
   # 依存グラフの登録。解決済みの推移依存まで Dependabot alerts の対象にするために行う
   # （マニフェスト由来の version updates は dependabot.yml が担う）。
