@@ -263,7 +263,7 @@ object EnumizeRegularClassChecker : FirRegularClassChecker(MppCheckerKind.Common
             reporter.reportOn(companion.source, EnumizeErrors.ENUMIZE_COMPANION_LEAF_CONFLICT)
         }
         val denotable =
-            effectiveVisibilityAtLeast(companion, symbol) ||
+            companionIsAsVisibleAsLeaf(companion, symbol) ||
                 effectiveVisibilityAtLeast(base, symbol)
         if (!denotable) {
             reporter.reportOn(

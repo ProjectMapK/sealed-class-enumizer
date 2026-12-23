@@ -164,13 +164,10 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
         val parts = typeRef.qualifier.map { it.name }
         val firstName = parts.firstOrNull() ?: return null
         val imports = importsOf(useSite)
-        val scopeClassId = resolveFirstPartClassId(firstName, imports, useSite)
-        // スコープ順で解決できない名前は FQN 表記として解釈する。ただし明示 import に束縛された名前は
-        // その import 先が唯一の意味であり、FQN 表記ではない
-        if (scopeClassId == null) {
-            val bound = explicitBindingOf(imports, firstName) != null
-            return if (bound) null else qualifiedNameClassId(parts)
-        }
+        // スコープ順で解決できない名前は FQN 表記として解釈する
+        val scopeClassId =
+            resolveFirstPartClassId(firstName, imports, useSite)
+                ?: return qualifiedNameClassId(parts)
         return parts.drop(1).fold(scopeClassId) { id, part -> id.createNestedClassId(part) }
     }
 
@@ -189,10 +186,10 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
             }
             outerId = outerId.outerClassId
         }
-        // 明示 import は同一パッケージのトップレベルより優先されるため、束縛があればその import 先だけが
-        // 候補になる（辿れない場合も後続の候補へは落とさない）
-        val binding = explicitBindingOf(imports, firstName)
-        if (binding != null) return binding.importedFqName?.let(::resolvableClassId)
+        // 明示 import は同一パッケージのトップレベルより優先されるため、分類子を束縛していれば
+        // その import 先だけが候補になる（そこから階層へ辿れなくても後続の候補へは落とさない）
+        val imported = explicitlyImportedClassId(imports, firstName)
+        if (imported != null) return imported
         val topLevel = ClassId(useSite.classId.packageFqName, firstName)
         if (resolvesToClassLike(topLevel)) return topLevel
         return starImportedClassId(firstName, imports)
@@ -241,10 +238,13 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
     private fun importsOf(useSite: FirClassLikeSymbol<*>): List<FirImport> =
         session.firProvider.getFirClassifierContainerFileIfAny(useSite)?.imports.orEmpty()
 
-    // その名前を束縛する明示 import（エイリアス名による束縛を含む）
-    private fun explicitBindingOf(imports: List<FirImport>, name: Name): FirImport? =
-        imports.firstOrNull { import ->
-            !import.isAllUnder && (import.aliasName ?: import.importedFqName?.shortName()) == name
+    // 明示 import（エイリアス名による束縛を含む）がその名前へ束縛する分類子。
+    // 同名の関数・プロパティだけを取り込む import は分類子を束縛せず、名前は後続のスコープ段で解決される
+    private fun explicitlyImportedClassId(imports: List<FirImport>, name: Name): ClassId? =
+        imports.firstNotNullOfOrNull { import ->
+            import.importedFqName
+                ?.takeIf { !import.isAllUnder && (import.aliasName ?: it.shortName()) == name }
+                ?.let(::resolvableClassId)
         }
 
     // star import（`import pkg.*`）経由の名前。同一パッケージのトップレベルの次に効くスコープ段であり、

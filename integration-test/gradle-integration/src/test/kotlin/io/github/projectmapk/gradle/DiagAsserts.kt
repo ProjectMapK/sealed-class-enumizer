@@ -53,6 +53,16 @@ object DiagAsserts {
         assertTrue(hits.isEmpty(), "$file の行に現れないはずの断片 \"$fragment\" が存在する: $hits")
     }
 
+    // 指定ファイルへ帰属するエラー行（e:）を、絶対パス差を除いた形（ファイル名 + 行位置 + 本文）で
+    // 抽出する（失敗パリティ・影響面の照合用）
+    fun errorLinesIn(output: String, file: String): List<String> =
+        output
+            .lineSequence()
+            .filter { "e: " in it && "$file:" in it }
+            .map { it.substring(it.indexOf("$file:")).trim() }
+            .distinct()
+            .toList()
+
     private fun linesAt(output: String, file: String, line: Int): List<String> =
         output.lineSequence().filter { it.contains("$file:$line:") }.toList()
 

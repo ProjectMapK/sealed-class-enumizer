@@ -79,12 +79,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      # K/N ツールチェーンは Kotlin 版に対応するため、キャッシュのキーは CI（カタログのハッシュ）と分ける。
-      # 同じキーを使うと、プレリリースの内容で CI 側のキャッシュを埋めてしまう
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.konan
-          key: konan-${{ runner.os }}-${{ needs.detect.outputs.version }}
+      # K/N ツールチェーン（~/.konan）はキャッシュしない。キーは検証する版毎に分かれ、週次の起動間隔は
+      # 最終アクセスから 7 日の失効と重なるうえ、保存はジョブの成功時に限られるため、復元に当たらない
       # kotlin-js-store/yarn.lock はカタログの宣言版で解決した npm 依存を固定したものであり、
       # 版を差し替えると一致せず kotlinStoreYarnLock が失敗する。マイナー更新では両ビルドの
       # ロックを作り直して取り込む必要があり、横断ビルドはその作り直しまでを含めて先行検証する

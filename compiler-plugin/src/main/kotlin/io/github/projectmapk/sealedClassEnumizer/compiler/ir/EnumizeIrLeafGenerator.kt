@@ -8,11 +8,9 @@ import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.ir.UNDEFINED_OFFSET
 import org.jetbrains.kotlin.ir.builders.declarations.addFunction
-import org.jetbrains.kotlin.ir.builders.irBlockBody
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irGet
 import org.jetbrains.kotlin.ir.builders.irGetObjectValue
-import org.jetbrains.kotlin.ir.builders.irReturn
 import org.jetbrains.kotlin.ir.builders.irString
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
@@ -29,14 +27,18 @@ import org.jetbrains.kotlin.ir.types.starProjectedType
 import org.jetbrains.kotlin.ir.types.typeOrNull
 import org.jetbrains.kotlin.ir.util.companionObject
 import org.jetbrains.kotlin.ir.util.defaultType
+import org.jetbrains.kotlin.ir.util.functions
 import org.jetbrains.kotlin.ir.util.getAnnotation
 import org.jetbrains.kotlin.ir.util.hasAnnotation
+import org.jetbrains.kotlin.ir.util.isToString
 import org.jetbrains.kotlin.ir.util.parentAsClass
 import org.jetbrains.kotlin.ir.util.parentClassOrNull
+import org.jetbrains.kotlin.ir.util.superClass
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.util.OperatorNameConventions
 
-// 末端側のファイル帰属の IR 生成（docs/コンパイラプラグイン設計02.md §5.2・§5.3）: asEnumish / label / enumizedClass のボディ充填、
-// 生成 companion のコンストラクタ補完、kind の toString の IR-only 生成。
+// 末端側のファイル帰属の IR 生成（docs/コンパイラプラグイン設計02.md §5.2・§5.3）: asEnumish / label / enumizedClass のボディ充填と、
+// kind の toString の IR-only 生成。
 // 充填対象は origin の刻印だけで決まり階層の走査を伴わないため、@Enumize 基底が IC ラウンドに
 // 同席しなくても成立する（docs/コンパイラプラグイン設計00.md §5）。kind に対応する末端は、生成 enumizedClass の宣言型
 // `KClass<末端>` から読む — FIR が確定させた対応をそのまま使い、IR 側で導出し直さない
@@ -50,7 +52,6 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
 
     fun process(irClass: IrClass) {
         if (isBaseSideGenerated(irClass)) return
-        ctx.ensureObjectConstructorBody(irClass)
         fillAsEnumish(irClass)
         fillKindMembers(irClass)
     }
@@ -67,22 +68,17 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
 
     private fun fillAsEnumish(leaf: IrClass) {
         val function = ctx.generatedFunction(leaf, EnumizeNames.AS_ENUMISH) ?: return
-        function.body =
-            ctx.builder(function.symbol).run {
-                irBlockBody {
-                    if (leaf.kind == ClassKind.OBJECT) {
-                        val receiver =
-                            function.dispatchReceiverParameter
-                                ?: error("dispatch receiver missing for asEnumish of ${leaf.name}")
-                        +irReturn(irGet(receiver))
-                    } else {
-                        val kind =
-                            leaf.companionObject()
-                                ?: error("companion object missing for asEnumish of ${leaf.name}")
-                        +irReturn(irGetObjectValue(kind.defaultType, kind.symbol))
-                    }
-                }
-            }
+        if (leaf.kind == ClassKind.OBJECT) {
+            val receiver =
+                function.dispatchReceiverParameter
+                    ?: error("dispatch receiver missing for asEnumish of ${leaf.name}")
+            ctx.fillReturning(function) { irGet(receiver) }
+        } else {
+            val kind =
+                leaf.companionObject()
+                    ?: error("companion object missing for asEnumish of ${leaf.name}")
+            ctx.fillReturning(function) { irGetObjectValue(kind.defaultType, kind.symbol) }
+        }
     }
 
     // ---- kind に属するメンバー ----
@@ -108,25 +104,20 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
 
     private fun fillEnumizedClass(getter: IrSimpleFunction, leaf: IrClass) {
         val leafStarType = leaf.symbol.starProjectedType
-        getter.body =
-            ctx.builder(getter.symbol).run {
-                irBlockBody {
-                    +irReturn(
-                        IrClassReferenceImpl(
-                            UNDEFINED_OFFSET,
-                            UNDEFINED_OFFSET,
-                            ctx.kClassTypeOf(leafStarType),
-                            leaf.symbol,
-                            leafStarType,
-                        ),
-                    )
-                }
-            }
+        ctx.fillReturning(getter) {
+            IrClassReferenceImpl(
+                UNDEFINED_OFFSET,
+                UNDEFINED_OFFSET,
+                ctx.kClassTypeOf(leafStarType),
+                leaf.symbol,
+                leafStarType,
+            )
+        }
     }
 
     private fun fillLabel(getter: IrSimpleFunction, leaf: IrClass) {
         val label = labelOf(leaf)
-        getter.body = ctx.builder(getter.symbol).run { irBlockBody { +irReturn(irString(label)) } }
+        ctx.fillReturning(getter) { irString(label) }
     }
 
     // ---- 最終 label の決定 ----
@@ -182,60 +173,40 @@ class EnumizeIrLeafGenerator(private val ctx: EnumizeIrContext) {
     // ---- kind の toString（IR-only・宣言ごと生成。docs/コンパイラプラグイン設計02.md §5.3） ----
 
     private fun generateToStringIfNeeded(kind: IrClass, labelGetter: IrSimpleFunction) {
-        val toStrings =
-            kind.declarations.filterIsInstance<IrSimpleFunction>().filter(::isPlainToString)
+        val toStrings = kind.functions.filter(::isPlainToString).toList()
         // kind 自身の手動宣言・data object の言語合成（fake でない宣言）があれば生成しない（原則 1）
         if (toStrings.any { !it.isFakeOverride }) return
         // 継承経路上の最も派生側の toString が Any 以外の具象実装なら生成しない（原則 1）
-        if (findInheritedConcreteToString(kind) != null) return
+        if (inheritsConcreteToString(kind)) return
         val overridden = toStrings.firstOrNull()?.overriddenSymbols ?: listOf(ctx.anyToString)
         kind.declarations.removeAll(toStrings)
         val function =
             kind.addFunction(
-                name = EnumizeNames.TO_STRING.asString(),
+                name = OperatorNameConventions.TO_STRING.asString(),
                 returnType = ctx.stringType,
                 modality = Modality.OPEN,
                 origin = ctx.generatedOrigin,
             )
         function.overriddenSymbols = overridden
-        function.body =
-            ctx.builder(function.symbol).run {
-                irBlockBody {
-                    val receiver =
-                        function.dispatchReceiverParameter
-                            ?: error("dispatch receiver missing for toString of ${kind.name}")
-                    +irReturn(
-                        irCall(labelGetter.symbol, ctx.stringType).apply {
-                            dispatchReceiver = irGet(receiver)
-                        },
-                    )
-                }
-            }
-    }
-
-    private fun isPlainToString(function: IrSimpleFunction): Boolean =
-        function.name == EnumizeNames.TO_STRING &&
-            function.parameters.all { it.kind == IrParameterKind.DispatchReceiver } &&
-            function.typeParameters.isEmpty()
-
-    // superclass 連鎖を派生側から辿り、最初に見つかる toString 宣言が Any 以外の具象実装ならそれを返す
-    private fun findInheritedConcreteToString(kind: IrClass): IrSimpleFunction? {
-        var current = superclassOf(kind)
-        while (current != null && current.symbol != ctx.anyClass) {
-            val declared =
-                current.declarations.filterIsInstance<IrSimpleFunction>().firstOrNull {
-                    isPlainToString(it) && !it.isFakeOverride
-                }
-            if (declared != null) {
-                return declared.takeIf { it.modality != Modality.ABSTRACT }
-            }
-            current = superclassOf(current)
+        val receiver =
+            function.dispatchReceiverParameter
+                ?: error("dispatch receiver missing for toString of ${kind.name}")
+        ctx.fillReturning(function) {
+            irCall(labelGetter.symbol, ctx.stringType).apply { dispatchReceiver = irGet(receiver) }
         }
-        return null
     }
 
-    private fun superclassOf(irClass: IrClass): IrClass? =
-        irClass.superTypes
-            .mapNotNull { it.classOrNull?.owner }
-            .firstOrNull { it.kind == ClassKind.CLASS }
+    // Any.toString の override になる形（型パラメータを持つ同名関数は別のオーバーロード）
+    private fun isPlainToString(function: IrSimpleFunction): Boolean =
+        function.isToString() && function.typeParameters.isEmpty()
+
+    // superclass 連鎖（Any を除く）を派生側から辿り、最初に見つかる toString 宣言が具象実装か
+    private fun inheritsConcreteToString(kind: IrClass): Boolean {
+        val declared =
+            generateSequence(kind.superClass) { it.superClass }
+                .firstNotNullOfOrNull { superClass ->
+                    superClass.functions.firstOrNull { isPlainToString(it) && !it.isFakeOverride }
+                }
+        return declared != null && declared.modality != Modality.ABSTRACT
+    }
 }

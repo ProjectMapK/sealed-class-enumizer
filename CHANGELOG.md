@@ -10,6 +10,26 @@ for what each part means.
 
 ## [Unreleased]
 
+### Fixed
+
+- #125: The compiler no longer crashes with "Unexpected status" when a subtype of a leaf declares
+  a member named `asEnumish` (for example, an implementation of an interface leaf that overrides
+  it) and that leaf has an explicitly declared companion object.
+- #125: Leaves are now recognized when their file imports a function or property that has the same
+  name as the hierarchy type from another package (such as a composable function `Icon` next to a
+  `sealed interface Icon`). Previously they received no generated API and failed with an "abstract
+  member not implemented" error.
+- #125: `entries` is now read-only. Previously the shared list could be modified through a cast to
+  `MutableList` or from Java (`Collections.sort`, `List.set`), which changed `entries` and
+  `valueOf` for every caller.
+- #125: Compiling with a Kotlin compiler that lacks the compiler-internal API this plugin relies on
+  now fails with a message that names the cause and the Kotlin version in use. Previously it
+  failed with an unrelated `NullPointerException` from the compiler.
+
+### Internal
+
+- #125: Refactored the compiler plugin and removed redundant work from its per-class checks.
+
 ## [2.5.0-0.1.5]
 
 ### Fixed

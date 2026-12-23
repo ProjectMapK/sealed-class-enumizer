@@ -3,31 +3,32 @@ package io.github.projectmapk.gradle
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.HexFormat
 import kotlin.io.path.createDirectories
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.isDirectory
-import kotlin.io.path.isRegularFile
+import kotlin.io.path.moveTo
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
 import kotlin.io.path.relativeTo
-import kotlin.io.path.writeText
-import kotlin.streams.asSequence
+import kotlin.io.path.walk
 import org.gradle.testkit.runner.BuildResult
 
-// TestKit テスト群の共通観測ヘルパ（docs/test/フィクスチャ構成.md §4 の検証手段 4 種:
-// 実行時 OUT: 行・生成 .class のバイト比較・出力タイムスタンプによる再コンパイル追跡）。
+// TestKit テスト群の共通観測ヘルパ（docs/test/フィクスチャ構成.md §4 の検証手段のうち、
+// 実行時 OUT: 行・生成物のバイト比較・出力タイムスタンプによる再コンパイル追跡。
+// 診断の照合は DiagAsserts が持つ）。
 // フィクスチャの展開と GradleRunner の起動は TestKitHarness が持ち、観測系は本オブジェクトへ集約する
 object IcTestSupport {
     private const val CLASSES_DIR = "build/classes/kotlin/main"
+
+    // relocated ビルドへ複製しないもの（ビルド出力とローカルキャッシュ）
+    private val relocationExcluded = setOf("build", ".gradle", "build-cache", ".kotlin")
 
     // フィクスチャの展開先。@TempDir は Windows のデーモンロックで後始末に失敗しうるため、
     // モジュールの build 配下（clean で回収され、テスト開始時に作り直される場所）へ展開する。
     // 並行実行するフォークの作業ディレクトリに依存しないよう、絶対パスをテストタスクから注入する
     private val fixtureWorkRoot: Path =
-        Path.of(
-            requireNotNull(System.getProperty("enumizer.fixtureWorkRoot")) {
-                "システムプロパティ enumizer.fixtureWorkRoot が未設定（gradle-integration/build.gradle.kts が注入する)"
-            },
-        )
+        Path.of(TestKitHarness.requiredSystemProperty("enumizer.fixtureWorkRoot"))
 
     fun emptyDir(prefix: String): Path {
         val root = fixtureWorkRoot.createDirectories()
@@ -60,6 +61,10 @@ object IcTestSupport {
     fun outputDigests(projectDir: Path, relativePath: String): Map<String, String> =
         walkUnder(projectDir.resolve(relativePath)) { it.sha256() }
 
+    // 任意の出力ディレクトリ配下のファイル内容（バイト列をそのまま文字列として読む。内容検査用）
+    fun outputContents(projectDir: Path, relativePath: String): Map<String, String> =
+        walkUnder(projectDir.resolve(relativePath)) { it.readText(Charsets.ISO_8859_1) }
+
     // 2 スナップショット間で値が変わった（または出現・消滅した）キーの集合
     fun <T> changedKeys(before: Map<String, T>, after: Map<String, T>): Set<String> =
         (before.keys + after.keys).filterTo(mutableSetOf()) { before[it] != after[it] }
@@ -69,64 +74,41 @@ object IcTestSupport {
 
     // ファイル改名・宣言移動（編集ケース #5）用: 内容そのままの移動
     fun moveFile(projectDir: Path, fromRelative: String, toRelative: String) {
-        val content = readFile(projectDir, fromRelative)
-        TestKitHarness.deleteFile(projectDir, fromRelative)
         val target = projectDir.resolve(toRelative)
         target.parent.createDirectories()
-        target.writeText(content)
+        projectDir.resolve(fromRelative).moveTo(target)
     }
 
     // relocated ビルド用の複製。ビルド出力とローカルキャッシュは複製しない
     // gradle.properties の fixtureBuildCache は複製元のキャッシュを指したままにする
     fun copyForRelocation(source: Path, target: Path) {
-        Files.walk(source).use { paths ->
-            paths
-                .asSequence()
-                .filter { path -> !isExcludedFromRelocation(source, path) }
-                .forEach { path ->
-                    val destination = target.resolve(path.relativeTo(source).toString())
-                    if (path.isDirectory()) {
-                        destination.createDirectories()
-                    } else {
-                        destination.parent.createDirectories()
-                        Files.copy(path, destination)
-                    }
+        source
+            .toFile()
+            .walkTopDown()
+            .onEnter { it.name !in relocationExcluded }
+            .forEach { file ->
+                val destination = target.resolve(file.toPath().relativeTo(source).toString())
+                if (file.isDirectory) {
+                    destination.createDirectories()
+                } else {
+                    Files.copy(file.toPath(), destination)
                 }
-        }
+            }
     }
-
-    private fun isExcludedFromRelocation(source: Path, path: Path): Boolean =
-        path
-            .relativeTo(source)
-            .map { it.toString() }
-            .any { it == "build" || it == ".gradle" || it == "build-cache" || it == ".kotlin" }
 
     private fun <T> walkClasses(
         projectDir: Path,
         subProject: String,
         value: (Path) -> T,
-    ): Map<String, T> {
-        val classesRoot =
-            if (subProject.isEmpty()) {
-                projectDir.resolve(CLASSES_DIR)
-            } else {
-                projectDir.resolve(subProject).resolve(CLASSES_DIR)
-            }
-        return walkUnder(classesRoot, value)
-    }
+    ): Map<String, T> = walkUnder(projectDir.resolve(subProject).resolve(CLASSES_DIR), value)
 
     private fun <T> walkUnder(root: Path, value: (Path) -> T): Map<String, T> {
         if (!root.isDirectory()) return emptyMap()
-        return Files.walk(root).use { paths ->
-            paths
-                .asSequence()
-                .filter { it.isRegularFile() }
-                .associate { it.relativeTo(root).toString().replace('\\', '/') to value(it) }
+        return root.walk().associate {
+            it.relativeTo(root).invariantSeparatorsPathString to value(it)
         }
     }
 
     private fun Path.sha256(): String =
-        MessageDigest.getInstance("SHA-256").digest(readBytes()).joinToString("") {
-            "%02x".format(it)
-        }
+        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(readBytes()))
 }

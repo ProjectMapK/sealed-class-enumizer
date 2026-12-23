@@ -2,11 +2,20 @@ package io.github.projectmapk.fixtures.zoo
 
 import io.github.projectmapk.sealedClassEnumizer.Enumize
 
+// 末端より前に宣言され、asEnumish を明示 override する第三者実装
+// （docs/test/ケース01-生成と実行時API.md API-58）。override 元の探索は STATUS 中に末端のスコープを引くため、
+// 末端の明示 companion の status が未解決の時点で asEnumish のシグネチャ構築が走る。
+// 宣言位置（基底より前）自体が検証の成立条件であり、他の吸収サブタイプと分けて先頭に置く
+class Scout : Zoo.IfaceLeaf {
+    override fun asEnumish(): Zoo.IfaceLeaf.Companion = Zoo.IfaceLeaf
+}
+
 // 全種別末端 12 の合成階層（docs/test/ケース01-生成と実行時API.md API-12〜API-18・
 // docs/test/ケース03-順序.md ORD-04）。
 // object 系は自身が kind、class / interface / enum / value class 系は companion が kind。
 // IfaceLeaf / FunLeaf は明示 public companion、それ以外は自動生成 companion。
 // 吸収サブタイプは本ファイル末尾のトップレベル群とテスト内（無名 object・local class）に分散する
+// （Scout だけは宣言位置が検証条件のため先頭にある）
 @Enumize
 sealed interface Zoo {
     data class DataLeaf(val v: Int) : Zoo

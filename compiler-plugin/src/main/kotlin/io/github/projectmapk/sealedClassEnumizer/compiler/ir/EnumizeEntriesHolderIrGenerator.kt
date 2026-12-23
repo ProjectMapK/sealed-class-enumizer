@@ -3,31 +3,20 @@
 package io.github.projectmapk.sealedClassEnumizer.compiler.ir
 
 import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeNames
-import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.ir.UNDEFINED_OFFSET
-import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
-import org.jetbrains.kotlin.ir.builders.declarations.addConstructor
 import org.jetbrains.kotlin.ir.builders.declarations.addFunction
 import org.jetbrains.kotlin.ir.builders.declarations.addGetter
 import org.jetbrains.kotlin.ir.builders.declarations.addProperty
-import org.jetbrains.kotlin.ir.builders.declarations.buildClass
-import org.jetbrains.kotlin.ir.builders.irBlockBody
 import org.jetbrains.kotlin.ir.builders.irCall
-import org.jetbrains.kotlin.ir.builders.irDelegatingConstructorCall
-import org.jetbrains.kotlin.ir.builders.irReturn
 import org.jetbrains.kotlin.ir.declarations.IrClass
-import org.jetbrains.kotlin.ir.declarations.IrConstructor
-import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.impl.IrClassReferenceImpl
-import org.jetbrains.kotlin.ir.expressions.impl.IrInstanceInitializerCallImpl
 import org.jetbrains.kotlin.ir.expressions.impl.IrVarargImpl
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.starProjectedType
 import org.jetbrains.kotlin.ir.types.typeWith
 import org.jetbrains.kotlin.ir.util.copyTo
-import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
 import org.jetbrains.kotlin.ir.util.defaultType
 
 // $EntriesHolder の IR-only 生成（docs/コンパイラプラグイン設計02.md §4）。生成するのは supertype の指定・
@@ -44,42 +33,17 @@ class EnumizeEntriesHolderIrGenerator(private val ctx: EnumizeIrContext) {
         base: IrClass,
         kindProviders: List<EnumizeKindProvider>,
     ): IrClass {
-        val holder = createHolderClass(enumish)
-        generateConstructor(holder, enumish)
+        val holder =
+            ctx.addGeneratedObject(
+                enumish,
+                EnumizeNames.ENTRIES_HOLDER_NAME,
+                DescriptorVisibilities.PUBLIC,
+                ctx.holderBaseConstructor,
+                enumish.defaultType,
+            )
         generateEnumizedRootClassOverride(holder, base)
         generateCreateEntriesOverride(holder, enumish, kindProviders)
         return holder
-    }
-
-    private fun createHolderClass(enumish: IrClass): IrClass {
-        val holder =
-            ctx.pluginContext.irFactory.buildClass {
-                name = EnumizeNames.ENTRIES_HOLDER_NAME
-                kind = ClassKind.OBJECT
-                modality = Modality.FINAL
-                visibility = DescriptorVisibilities.PUBLIC
-                origin = ctx.generatedOrigin
-            }
-        holder.parent = enumish
-        enumish.declarations.add(holder)
-        holder.createThisReceiverParameter()
-        holder.superTypes = listOf(ctx.holderBaseClass.typeWith(enumish.defaultType))
-        return holder
-    }
-
-    private fun generateConstructor(holder: IrClass, enumish: IrClass) {
-        val constructor = holder.addConstructor {
-            isPrimary = true
-            visibility = DescriptorVisibilities.PRIVATE
-            origin = ctx.generatedOrigin
-        }
-        fillObjectConstructorBody(constructor, holder) {
-            irDelegatingConstructorCall(ctx.holderBaseConstructor.owner).apply {
-                if (typeArguments.isNotEmpty()) {
-                    typeArguments[0] = enumish.defaultType
-                }
-            }
-        }
     }
 
     private fun generateEnumizedRootClassOverride(holder: IrClass, base: IrClass) {
@@ -100,20 +64,15 @@ class EnumizeEntriesHolderIrGenerator(private val ctx: EnumizeIrContext) {
         getter.parameters = listOf(thisReceiver.copyTo(getter, type = holder.defaultType))
         getter.overriddenSymbols =
             listOfNotNull(ctx.holderEnumizedRootClassProperty.owner.getter?.symbol)
-        getter.body =
-            ctx.builder(getter.symbol).run {
-                irBlockBody {
-                    +irReturn(
-                        IrClassReferenceImpl(
-                            UNDEFINED_OFFSET,
-                            UNDEFINED_OFFSET,
-                            returnType,
-                            base.symbol,
-                            baseStarType,
-                        ),
-                    )
-                }
-            }
+        ctx.fillReturning(getter) {
+            IrClassReferenceImpl(
+                UNDEFINED_OFFSET,
+                UNDEFINED_OFFSET,
+                returnType,
+                base.symbol,
+                baseStarType,
+            )
+        }
     }
 
     private fun generateCreateEntriesOverride(
@@ -132,46 +91,20 @@ class EnumizeEntriesHolderIrGenerator(private val ctx: EnumizeIrContext) {
                 origin = ctx.generatedOrigin,
             )
         function.overriddenSymbols = listOf(ctx.holderCreateEntries)
-        function.body =
-            ctx.builder(function.symbol).run {
-                irBlockBody {
-                    val builder = this
-                    // §3 の順序（コンパイラ提供の継承者リストの走査順）をそのまま listOf(...) の並びにする
-                    val vararg =
-                        IrVarargImpl(
-                            UNDEFINED_OFFSET,
-                            UNDEFINED_OFFSET,
-                            ctx.pluginContext.irBuiltIns.arrayClass.typeWith(enumishType),
-                            enumishType,
-                            kindProviders.map { provider -> provider(builder) },
-                        )
-                    +irReturn(
-                        irCall(ctx.listOfVararg, returnType).apply {
-                            typeArguments[0] = enumishType
-                            arguments[0] = vararg
-                        },
-                    )
-                }
+        ctx.fillReturning(function) {
+            // §3 の順序（コンパイラ提供の継承者リストの走査順）をそのまま listOf(...) の並びにする
+            val kinds =
+                IrVarargImpl(
+                    UNDEFINED_OFFSET,
+                    UNDEFINED_OFFSET,
+                    ctx.pluginContext.irBuiltIns.arrayClass.typeWith(enumishType),
+                    enumishType,
+                    kindProviders.map { provider -> provider() },
+                )
+            irCall(ctx.listOfVararg, returnType).apply {
+                typeArguments[0] = enumishType
+                arguments[0] = kinds
             }
-    }
-
-    // IR-only で新規に作るコンストラクタのため、super 委譲とインスタンス初期化のボディをここで組み立てる
-    private fun fillObjectConstructorBody(
-        constructor: IrConstructor,
-        owner: IrClass,
-        delegatingCall: IrBuilderWithScope.() -> IrExpression,
-    ) {
-        constructor.body =
-            ctx.builder(constructor.symbol).run {
-                irBlockBody {
-                    +delegatingCall()
-                    +IrInstanceInitializerCallImpl(
-                        UNDEFINED_OFFSET,
-                        UNDEFINED_OFFSET,
-                        owner.symbol,
-                        ctx.unitType,
-                    )
-                }
-            }
+        }
     }
 }

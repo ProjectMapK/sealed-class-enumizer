@@ -8,6 +8,8 @@ import io.github.projectmapk.sealedClassEnumizer.EnumizedLabelKt;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,6 +29,18 @@ class JavaCompanionAccessTest {
         assertSame(SI.Foo.Companion, SI.Enumish.Companion.valueOf("Foo"));
         assertSame(SI.Bar.INSTANCE, SI.Enumish.Companion.valueOfOrNull("Bar"));
         assertNull(SI.Enumish.Companion.valueOfOrNull("X"));
+    }
+
+    // docs/test/ケース05-境界横断.md XMP-51: Java から見える entries は java.util.List だが変更操作を
+    // 受け付けない（Collections.sort 等での並べ替えが共有インスタンスへ及ばない）
+    @Test
+    void entriesRejectModificationFromJava() {
+        List<SI.Enumish> entries = SI.Enumish.Companion.getEntries();
+        assertThrows(
+                UnsupportedOperationException.class,
+                () -> entries.sort(Comparator.comparing(SI.Enumish::getLabel).reversed()));
+        assertThrows(UnsupportedOperationException.class, () -> Collections.reverse(entries));
+        assertEquals(List.of(SI.Bar.INSTANCE, SI.Foo.Companion), SI.Enumish.Companion.getEntries());
     }
 
     // docs/test/ケース05-境界横断.md XMP-27: valueOf 失敗時の IllegalArgumentException 文言の Java 観測

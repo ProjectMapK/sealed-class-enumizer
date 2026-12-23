@@ -43,7 +43,6 @@ object EnumizeNames {
     val GET_BY_LABEL: Name = Name.identifier("getByLabel")
     val GET_BY_LABEL_OR_NULL: Name = Name.identifier("getByLabelOrNull")
     val VALUE_PARAMETER: Name = Name.identifier("value")
-    val TO_STRING: Name = Name.identifier("toString")
 
     // 手動宣言と衝突しうる生成メンバー。宣言生成と衝突診断が同じ集合を使う。
     // 末端 object は自身が kind も兼ねる（docs/コンパイラプラグイン設計01.md §5.3）

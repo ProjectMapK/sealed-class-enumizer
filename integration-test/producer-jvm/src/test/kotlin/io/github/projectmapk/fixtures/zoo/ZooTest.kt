@@ -81,6 +81,16 @@ class ZooTest {
         assertEquals(Crafted::class, crafted::class)
     }
 
+    // docs/test/ケース01-生成と実行時API.md API-58: 末端より前に宣言されたサブタイプが asEnumish を
+    // 明示 override しても、末端の asEnumish は明示 companion の型（規則 1）で構築され、kind は不変
+    @Test
+    fun subtypeDeclaredBeforeLeafMayOverrideAsEnumish() {
+        val viaLeaf: Zoo.IfaceLeaf = Scout()
+        val kind: Zoo.IfaceLeaf.Companion = viaLeaf.asEnumish()
+        assertSame(Zoo.IfaceLeaf.Companion, kind)
+        assertSame(Zoo.IfaceLeaf.Companion, Scout().asEnumish())
+    }
+
     // docs/test/ケース01-生成と実行時API.md API-15: 実装者ゼロの interface 末端（Ghost・自動 companion）も
     // entries に掲載される
     @Test

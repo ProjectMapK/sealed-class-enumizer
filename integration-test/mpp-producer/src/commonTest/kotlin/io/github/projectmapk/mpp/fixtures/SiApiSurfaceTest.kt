@@ -3,6 +3,7 @@ package io.github.projectmapk.mpp.fixtures
 import io.github.projectmapk.sealedClassEnumizer.label
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -55,6 +56,18 @@ class SiApiSurfaceTest {
     @Test
     fun entriesReturnSameInstanceOnRepeatedAccess() {
         assertSame(SI.Enumish.entries, SI.Enumish.entries)
+    }
+
+    // docs/test/ケース05-境界横断.md XMP-52: entries は共有インスタンスのため、どのターゲットでも
+    // 変更を受け付けない（MutableList へのキャストを経た書き込みが失敗する。失敗の形はターゲットの
+    // 実装に委ね、失敗することと内容の不変だけを見る）
+    @Test
+    fun entriesRejectModification() {
+        assertFails {
+            @Suppress("UNCHECKED_CAST") val mutable = SI.Enumish.entries as MutableList<SI.Enumish>
+            mutable[0] = SI.Foo
+        }
+        assertEquals(listOf<SI.Enumish>(SI.Bar, SI.Foo), SI.Enumish.entries)
     }
 
     // XMP-33: valueOf / valueOfOrNull と失敗メッセージの全プラットフォーム同一文言

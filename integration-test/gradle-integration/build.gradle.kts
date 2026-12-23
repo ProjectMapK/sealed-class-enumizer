@@ -51,8 +51,9 @@ val testKitHomeRoot = layout.buildDirectory.dir("testkit-homes")
 // 宣言はここだけに置く
 val fixtureDaemonHeapGb = 2
 
-// TestKit の 1 テストは別プロセスの Gradle デーモンと Kotlin デーモンを 1 本ずつ占有するため、
-// 1 つの同時実行がデーモンヒープ 2 本分のメモリを確保する。同時実行数はこれとホストの資源から決める
+// TestKit の 1 テストは別プロセスの Gradle デーモンを 1 本占有する（Kotlin デーモンは全ビルドで共有）。
+// Gradle デーモンはヒープに加えてメタスペースとネイティブ領域を使うため、1 つの同時実行に
+// デーモンヒープ 2 本分のメモリを見込む。同時実行数はこれとホストの資源から決める
 // （`-PtestKitParallelism` で上書き可）
 val memoryPerBuildGb = fixtureDaemonHeapGb * 2
 
@@ -107,6 +108,12 @@ tasks.test {
     // フィクスチャビルドのホームを分けると依存キャッシュもホーム毎になるため、親ビルドの依存キャッシュを
     // 読み取り専用で共有させる（GradleRunner は本テスト JVM の環境変数を引き継ぐ）
     environment("GRADLE_RO_DEP_CACHE", gradle.gradleUserHomeDir.resolve("caches").absolutePath)
+    // 親ビルド自身が読み取り専用キャッシュから取った依存は親のホームへ書かれず、上の共有では届かない。
+    // Gradle が読む読み取り専用キャッシュは 1 つだけのため、その内容はフィクスチャビルドのホームへ
+    // 複製して渡す（複製は TestKitHarness がホームを掘るときに行う）
+    providers.environmentVariable("GRADLE_RO_DEP_CACHE").orNull?.let {
+        systemProperty("enumizer.dependencySeed", it)
+    }
     systemProperty("enumizer.version", "$enumizerKotlinVersion-$enumizerOwnVersion")
     systemProperty("enumizer.kotlinVersion", enumizerKotlinVersion)
     // 並行実行は JUnit Platform がテストメソッド単位で行う（方針と静的な設定は
@@ -115,6 +122,9 @@ tasks.test {
     maxParallelForks = 1
     systemProperty("enumizer.fixtureDaemonHeapGb", fixtureDaemonHeapGb)
     if (testShardCount != null && testShardIndex != null) {
+        // 絞り込みは実行時（doFirst）に掛けるため、分割の指定そのものを入力に含める。含めないと、
+        // 別の分割や分割なしの実行が、直前の分割の結果で UP-TO-DATE / FROM-CACHE になる
+        inputs.property("testShard", "$testShardIndex/$testShardCount")
         val classesDirs = sourceSets.test.get().output.classesDirs
         val testTask = this
         // クラスの一覧が要るため、コンパイル後（実行直前）に絞り込む

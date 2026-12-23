@@ -1,7 +1,7 @@
 # CI。基本は ubuntu（ルート build / integration-test のモジュールビルド /
 # TestKit の分割実行 / Maven ビルド）で、OS 分岐は必要な範囲のみ: macos = Apple ターゲットのネイティブツールチェーン確認
-# （ルート build と公開可能ターゲットの検査）・windows = mingwX64 の実行テストのみ（native の box 実行はホスト依存ゲートで
-# Windows でしか走らない）。main への push では加えて依存グラフを登録する。
+# （ルート build と公開可能ターゲットの検査）・windows = mingwX64 の実行テストのみ（native の box 実行は
+# ホストのターゲットに限られ、mingwX64 は Windows でしか走らない）。main への push では加えて依存グラフを登録する。
 # アクションはコミットハッシュで固定する（末尾コメントの vX.Y.Z は参照用。更新は Dependabot が追随する）。
 #
 # キャッシュの保存は main でのみ行い、PR では復元だけにする（setup-gradle の既定と揃える）。PR の ref へ
@@ -46,7 +46,9 @@ on:
 permissions:
   contents: read
 
-# main の push はコミット毎に結果が要る（後続の push で取り消すと、そのコミットを通した記録が残らない）。
+# main の push はコミット毎に結果が要る（後続の push で取り消すと、そのコミットを通した記録が残らない）ため、
+# 実行中の実行は取り消さない。ただし同じグループで待機できるのは 1 本であり、実行中の実行がある間に
+# push が 2 回続くと、待機していた方は後続に置き換えられて結果を残さない。
 # PR は最新の push の結果だけが要るため取り消す
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -104,26 +106,44 @@ jobs:
               - "*/src/main/**"
               - "*/src/commonMain/**"
 
-  # 両ビルドの構成時に必要なプラグインと依存を、OS や shard に分岐する前に一度解決する。
-  # ビルド定義が同じなら main の共有キャッシュを使う。キャッシュが無い実行では成果物で後続に渡す。
-  # ジョブ固有の依存は引き続き各ジョブで解決する。
+  # 両ビルドの構成時に必要なプラグインと依存を、OS や shard に分岐する前に 1 回だけ解決し、後続ジョブへ
+  # 読み取り専用の依存キャッシュ（GRADLE_RO_DEP_CACHE）として渡す。同じ依存を複数のジョブが同時に
+  # 取得しに行くと、取得元が要求を拒否する（HTTP 429）ことがあるため。
+  # ビルド定義が同じなら main の共有キャッシュを使い、Gradle を起動しない。キャッシュが無い実行では
+  # 同じ実行内の成果物で後続に渡す。タスクの実行時に解決する依存は、引き続き各ジョブが解決する。
   prime-gradle-dependencies:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      cache-key: ${{ steps.cache.outputs.cache-primary-key }}
+      cache-key: ${{ steps.key.outputs.value }}
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 共有キャッシュのキー。入力は依存を決めるビルド定義（フィクスチャは親ビルドの依存を変えないため
+      # 除く）。gradle.properties は自版（enumizerVersion）の行を除いて読む: 版宣言と次版への更新は
+      # 依存を変えず、キーを変えると同じ内容のアーカイブを作り直して保存することになる
+      - name: Compute the shared dependency cache key
+        id: key
+        run: |
+          set -euo pipefail
+          hash=$(
+            git ls-files -z -- '*.gradle.kts' 'gradle.properties' '*/gradle.properties' \
+              gradle/libs.versions.toml gradle/wrapper/gradle-wrapper.properties \
+              ':(exclude)*/src/test/resources/fixtures/*' |
+              LC_ALL=C sort -z |
+              while IFS= read -r -d '' file; do
+                printf '== %s\n' "$file"
+                sed '/^enumizerVersion=/d' "$file"
+              done | sha256sum | cut -d ' ' -f 1
+          )
+          echo "value=gradle-configuration-v2-$hash" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
           path: .gradle/ci-gradle-dependencies.tar
-          key: >-
-            gradle-configuration-v1-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties',
-            'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '!**/src/test/resources/fixtures/**') }}
+          key: ${{ steps.key.outputs.value }}
           enableCrossOsArchive: true
           lookup-only: true
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -131,10 +151,13 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # このジョブの Gradle ホームも main で保存する（setup-gradle の既定）。後続ジョブは構成時の依存を
+      # 読み取り専用キャッシュから取り、自分のホームへは書かない。ここで保存しないと、版を上げた後の
+      # 構成時の依存はどのジョブのホームにも残らず、キーが変わる度に取得し直すことになる。
+      # 保存の前に未使用のファイルが除かれるため、復元されるのは構成時の依存だけになり、
+      # 後続へ渡すアーカイブもその大きさに収まる
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         if: steps.cache.outputs.cache-hit != 'true'
-        with:
-          cache-read-only: true
       # integration-test は親を includeBuild するため help だけで両方を構成できる。
       # modules-2 は OS 間で共有できる。ロックと GC 用のファイルは Gradle の指針に従い除く。
       - name: Resolve shared Gradle dependencies
@@ -153,11 +176,13 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 3
+          # 中身は圧縮済みの jar であり、再圧縮しても縮まず時間だけ掛かる
+          compression-level: 0
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         with:
           path: .gradle/ci-gradle-dependencies.tar
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.key.outputs.value }}
           enableCrossOsArchive: true
 
   build:
@@ -457,6 +482,9 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # 登録の失敗（取得元の一時的な拒否など）でワークフロー全体を失敗にしない。CD（publish.yml）は
+    # 本ワークフローの結論を公開の条件にしており、必須チェックに入らない本ジョブが公開を止めてしまう
+    continue-on-error: true
     # ジョブ単位の permissions はワークフロー既定を置き換える。snapshot の登録に contents: write が要る
     permissions:
       contents: write

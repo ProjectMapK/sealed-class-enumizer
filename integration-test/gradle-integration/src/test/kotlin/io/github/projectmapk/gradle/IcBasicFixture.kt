@@ -1,8 +1,11 @@
 package io.github.projectmapk.gradle
 
+import java.nio.file.Path
+import kotlin.test.assertEquals
+
 // ic-basic フィクスチャ（多ファイル分散のトップレベル基底 SI・独立階層 TI・非 sealed 外側クラス内の
 // ネスト基底 NB・無関係ファイルの同居）の共有定数。
-// IC 回帰テスト群（IcRegressionTest / IcCompanionTest）が参照する
+// IC 回帰テスト群（IcRegressionTest / IcHierarchyEditTest / IcCompanionTest）が参照する
 // （docs/test/ケース06-ビルド動態.md BLD-01・docs/test/フィクスチャ構成.md §3）
 object IcBasicFixture {
     const val NAME = "ic-basic"
@@ -38,6 +41,20 @@ object IcBasicFixture {
             "TRY_BAZ=IAE:No enumish entry with label 'Baz' in SI",
             "NOLABEL=IAE:No enumish entry with label 'NoSuch' in SI",
         )
+
+    // BASELINE_OUT の一部の行だけを差し替えた期待値を組む（行の並びは固定）
+    fun expectedOut(vararg overrides: Pair<String, String>): List<String> =
+        BASELINE_OUT.map { line ->
+            overrides.firstOrNull { line.startsWith(it.first) }?.second ?: line
+        }
+
+    // 展開して clean ビルドの実行時基準値（BASELINE_OUT）まで確かめた作業ツリーを返す。
+    // 各回帰テストはこの状態から編集を始める
+    fun prepareBaseline(prefix: String): Path {
+        val dir = IcTestSupport.prepare(NAME, prefix)
+        assertEquals(BASELINE_OUT, IcTestSupport.outLines(TestKitHarness.build(dir, "runMain")))
+        return dir
+    }
 
     // SI 階層のファイル帰属を分類するための接頭辞（帰属は docs/コンパイラプラグイン設計00.md §4 の成果物対応表）
     fun isSiGenerated(key: String): Boolean = key.startsWith("$CLASS_PREFIX/SI$")

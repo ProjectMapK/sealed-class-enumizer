@@ -8,15 +8,24 @@ import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeNames
 import org.jetbrains.kotlin.backend.common.extensions.DeclarationFinder
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+import org.jetbrains.kotlin.descriptors.ClassKind
+import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
+import org.jetbrains.kotlin.descriptors.DescriptorVisibility
+import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.ir.UNDEFINED_OFFSET
+import org.jetbrains.kotlin.ir.builders.IrBuilderWithScope
+import org.jetbrains.kotlin.ir.builders.declarations.addConstructor
+import org.jetbrains.kotlin.ir.builders.declarations.buildClass
 import org.jetbrains.kotlin.ir.builders.irBlockBody
 import org.jetbrains.kotlin.ir.builders.irDelegatingConstructorCall
+import org.jetbrains.kotlin.ir.builders.irReturn
 import org.jetbrains.kotlin.ir.declarations.IrClass
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.impl.IrInstanceInitializerCallImpl
-import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.ir.symbols.IrConstructorSymbol
 import org.jetbrains.kotlin.ir.symbols.IrPropertySymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
@@ -24,7 +33,12 @@ import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
 import org.jetbrains.kotlin.ir.types.typeWith
+import org.jetbrains.kotlin.ir.util.addChild
+import org.jetbrains.kotlin.ir.util.constructedClass
 import org.jetbrains.kotlin.ir.util.constructors
+import org.jetbrains.kotlin.ir.util.createThisReceiverParameter
+import org.jetbrains.kotlin.ir.util.functions
+import org.jetbrains.kotlin.ir.util.isToString
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
@@ -39,14 +53,11 @@ class EnumizeIrContext(val pluginContext: IrPluginContext, val defaultLabelCase:
     // ライブラリの宣言を引く入口を使う（参照は全ファイルからの lookup として IC へ記録される）
     private val finder: DeclarationFinder = pluginContext.finderForBuiltins()
 
-    val holderBaseClass: IrClassSymbol =
-        finder.findClass(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID)
+    val holderBaseConstructor: IrConstructorSymbol =
+        finder.findConstructors(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID).singleOrNull()
             ?: error(
                 "runtime-api class not found on classpath: ${EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID}",
             )
-
-    val holderBaseConstructor =
-        finder.findConstructors(EnumizeNames.ENTRIES_HOLDER_BASE_CLASS_ID).single()
 
     val holderEntriesProperty: IrPropertySymbol = holderProperty(EnumizeNames.ENTRIES)
 
@@ -70,45 +81,67 @@ class EnumizeIrContext(val pluginContext: IrPluginContext, val defaultLabelCase:
 
     val stringType: IrType = pluginContext.irBuiltIns.stringType
 
-    val unitType: IrType = pluginContext.irBuiltIns.unitType
+    private val anyClass: IrClass = pluginContext.irBuiltIns.anyClass.owner
 
-    val anyClass: IrClassSymbol = pluginContext.irBuiltIns.anyClass
+    val anyConstructor: IrConstructorSymbol = anyClass.constructors.first().symbol
 
-    val anyType: IrType = pluginContext.irBuiltIns.anyType
-
-    val anyConstructor: IrConstructorSymbol = anyClass.owner.constructors.first().symbol
-
-    val anyToString: IrSimpleFunctionSymbol =
-        anyClass.owner.declarations
-            .filterIsInstance<IrSimpleFunction>()
-            .single { it.name == EnumizeNames.TO_STRING && it.parameters.size == 1 }
-            .symbol
+    val anyToString: IrSimpleFunctionSymbol = anyClass.functions.single { it.isToString() }.symbol
 
     fun kClassTypeOf(argument: IrType): IrType =
         pluginContext.irBuiltIns.kClassClass.typeWith(argument)
 
     fun listTypeOf(argument: IrType): IrType = pluginContext.irBuiltIns.listClass.typeWith(argument)
 
-    fun builder(symbol: IrSymbol): DeclarationIrBuilder =
+    private fun builder(symbol: IrSymbol): DeclarationIrBuilder =
         DeclarationIrBuilder(pluginContext, symbol)
 
-    // 生成 object のコンストラクタボディが Fir2Ir で充填されなかった場合の補完
-    fun ensureObjectConstructorBody(objectClass: IrClass) {
-        if (!objectClass.isGeneratedByEnumize) return
-        val constructor = objectClass.constructors.firstOrNull { it.isPrimary } ?: return
-        if (constructor.body != null) return
-        constructor.body =
-            builder(constructor.symbol).run {
-                irBlockBody {
-                    +irDelegatingConstructorCall(anyConstructor.owner)
-                    +IrInstanceInitializerCallImpl(
-                        UNDEFINED_OFFSET,
-                        UNDEFINED_OFFSET,
-                        objectClass.symbol,
-                        unitType,
-                    )
-                }
+    // 式 1 つを返すボディを充填する（プラグインが組み立てるメンバーのボディはすべてこの形）
+    fun fillReturning(function: IrFunction, expression: IrBuilderWithScope.() -> IrExpression) {
+        function.body = builder(function.symbol).irBlockBody { +irReturn(expression()) }
+    }
+
+    // IR-only の object を container の直下へ追加する（docs/コンパイラプラグイン設計02.md §4.1・§4.3）。
+    // FIR に宣言を持たないため、supertype とコンストラクタ（super 委譲とインスタンス初期化）までを
+    // ここで組み立てる。supertype は superConstructor が構築するクラスへ superTypeArguments を与えた型
+    fun addGeneratedObject(
+        container: IrClass,
+        name: Name,
+        visibility: DescriptorVisibility,
+        superConstructor: IrConstructorSymbol,
+        vararg superTypeArguments: IrType,
+    ): IrClass {
+        val generated =
+            pluginContext.irFactory.buildClass {
+                this.name = name
+                kind = ClassKind.OBJECT
+                modality = Modality.FINAL
+                this.visibility = visibility
+                origin = generatedOrigin
             }
+        container.addChild(generated)
+        generated.createThisReceiverParameter()
+        generated.superTypes =
+            listOf(superConstructor.owner.constructedClass.symbol.typeWith(*superTypeArguments))
+        val constructor = generated.addConstructor {
+            isPrimary = true
+            this.visibility = DescriptorVisibilities.PRIVATE
+            origin = generatedOrigin
+        }
+        constructor.body =
+            builder(constructor.symbol).irBlockBody {
+                +irDelegatingConstructorCall(superConstructor.owner).apply {
+                    superTypeArguments.forEachIndexed { index, argument ->
+                        typeArguments[index] = argument
+                    }
+                }
+                +IrInstanceInitializerCallImpl(
+                    UNDEFINED_OFFSET,
+                    UNDEFINED_OFFSET,
+                    generated.symbol,
+                    pluginContext.irBuiltIns.unitType,
+                )
+            }
+        return generated
     }
 
     // 生成プロパティの getter を、ボディ充填できる状態にして返す。
