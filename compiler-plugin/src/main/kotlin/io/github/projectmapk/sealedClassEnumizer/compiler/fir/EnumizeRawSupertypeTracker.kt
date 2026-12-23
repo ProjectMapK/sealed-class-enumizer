@@ -7,11 +7,15 @@ package io.github.projectmapk.sealedClassEnumizer.compiler.fir
 import io.github.projectmapk.sealedClassEnumizer.compiler.EnumizeNames
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
+import org.jetbrains.kotlin.descriptors.Visibilities
 import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.declarations.FirFile
 import org.jetbrains.kotlin.fir.declarations.FirImport
 import org.jetbrains.kotlin.fir.extensions.predicateBasedProvider
+import org.jetbrains.kotlin.fir.moduleVisibilityChecker
 import org.jetbrains.kotlin.fir.resolve.providers.firProvider
 import org.jetbrains.kotlin.fir.resolve.providers.symbolProvider
+import org.jetbrains.kotlin.fir.scopes.defaultImportsProvider
 import org.jetbrains.kotlin.fir.symbols.SymbolInternals
 import org.jetbrains.kotlin.fir.symbols.impl.FirClassLikeSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
@@ -156,59 +160,72 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
     }
 
     // 先頭の名前をスコープ順に解決し、残りをネスト分類子として畳む。ファイルの import は 1 度だけ引いて
-    // 下流（スコープ順の解決・FQN 表記としての解釈）へ渡す
+    // 下流（スコープ順の解決）へ渡す
     private fun userTypeRefClassId(
         typeRef: FirUserTypeRef,
         useSite: FirClassLikeSymbol<*>,
     ): ClassId? {
         val parts = typeRef.qualifier.map { it.name }
         val firstName = parts.firstOrNull() ?: return null
-        val imports = importsOf(useSite)
+        val lookup = TypeRefLookup(useSite, importsOf(useSite), parts.drop(1))
         // スコープ順で解決できない名前は FQN 表記として解釈する
-        val scopeClassId =
-            resolveFirstPartClassId(firstName, imports, useSite)
-                ?: return qualifiedNameClassId(parts)
-        return parts.drop(1).fold(scopeClassId) { id, part -> id.createNestedClassId(part) }
+        return scopeClassId(firstName, lookup) ?: qualifiedNameClassId(parts)
+    }
+
+    // 1 つの型参照を解決する文脈: 参照位置のクラス・そのファイルの import・先頭の名前に続くネスト部
+    private class TypeRefLookup(
+        val useSite: FirClassLikeSymbol<*>,
+        val imports: List<FirImport>,
+        val nestedParts: List<Name>,
+    ) {
+        // エイリアス付きの明示 import は、元の名前での参照を同一パッケージ・既定の import・star import から外す
+        val aliasedNames: Set<FqName> =
+            imports.filter { it.aliasName != null }.mapNotNullTo(HashSet()) { it.importedFqName }
     }
 
     // 名前解決のスコープ順に忠実な候補選択: 外側クラスの static scope（レキシカルに内側が優先）→
-    // ファイルの明示 import → 同一パッケージのトップレベル → star import。最初に解決される候補のみを
-    // 検査対象とし、外側候補への「ついで照会」はしない（名前を占有していれば typealias も候補確定）
-    private fun resolveFirstPartClassId(
-        firstName: Name,
-        imports: List<FirImport>,
-        useSite: FirClassLikeSymbol<*>,
+    // ファイルの明示 import → 同一パッケージのトップレベル → 名前を指定する既定の import → star import。
+    // 各候補の採否はコンパイラ本体と同じ規則で決め（accepted）、最初に採れた候補で確定する
+    // （外側候補への「ついで照会」はしない。名前を占有していれば typealias も候補確定）
+    private fun scopeClassId(firstName: Name, lookup: TypeRefLookup): ClassId? {
+        val inOuterScopes =
+            generateSequence(lookup.useSite.classId.outerClassId) { it.outerClassId }
+                .firstNotNullOfOrNull { staticScopeClassId(it, firstName, lookup) }
+        return inOuterScopes
+            ?: explicitlyImportedClassId(firstName, lookup)
+            ?: samePackageClassId(firstName, lookup)
+            ?: defaultSimpleImportedClassId(firstName, lookup)
+            ?: starImportedClassId(firstName, lookup)
+    }
+
+    // 先頭の名前の候補 1 つを、コンパイラ本体の型解決と同じ規則で評価する: 残りのネスト部まで解決でき、
+    // かつ参照位置から見える候補だけが採られ、そうでない候補は飛ばされて次の候補・次のスコープ段へ進む。
+    // inheritedFrom は、候補が外側クラスの superclass のネスト分類子として届いた場合のその superclass
+    private fun accepted(
+        firstPart: ClassId,
+        lookup: TypeRefLookup,
+        inheritedFrom: ClassId?,
     ): ClassId? {
-        var outerId = useSite.classId.outerClassId
-        while (outerId != null) {
-            staticScopeClassId(outerId, firstName)?.let {
-                return it
-            }
-            outerId = outerId.outerClassId
-        }
-        // 明示 import は同一パッケージのトップレベルより優先されるため、分類子を束縛していれば
-        // その import 先だけが候補になる（そこから階層へ辿れなくても後続の候補へは落とさない）
-        val imported = explicitlyImportedClassId(imports, firstName)
-        if (imported != null) return imported
-        val topLevel = ClassId(useSite.classId.packageFqName, firstName)
-        if (resolvesToClassLike(topLevel)) return topLevel
-        return starImportedClassId(firstName, imports)
+        val classId = lookup.nestedParts.fold(firstPart, ClassId::createNestedClassId)
+        val symbol = classLikeSymbol(classId) ?: return null
+        return classId.takeIf { isVisibleFrom(symbol, lookup.useSite, inheritedFrom) }
     }
 
     // 外側クラス 1 段の static scope。コンパイラが nested class の supertype 解決へ与えるスコープと同じ構成で、
     // 外側クラス自身のネスト分類子 → その companion のネスト分類子 → その superclass 連鎖のネスト分類子
-    // （interface と companion の supertype は含まない）の順に、最初に実在する候補を採る。
+    // （interface と companion の supertype は含まない）の順に、最初に採れた候補を返す。
     // 自前の生成 companion はネスト分類子を持たず、生成の前後で答えを変えないよう入力にしない
-    private fun staticScopeClassId(outerId: ClassId, name: Name): ClassId? {
-        val nested = outerId.createNestedClassId(name)
-        if (resolvesToClassLike(nested)) return nested
+    private fun staticScopeClassId(outerId: ClassId, name: Name, lookup: TypeRefLookup): ClassId? {
+        val nested = accepted(outerId.createNestedClassId(name), lookup, inheritedFrom = null)
+        if (nested != null) return nested
         val outer = resolveClassSymbol(outerId) ?: return null
-        val companion = outer.companionObjectSymbol?.takeUnless { it.isGeneratedByEnumize }
-        if (companion != null) {
-            val inCompanion = companion.classId.createNestedClassId(name)
-            if (resolvesToClassLike(inCompanion)) return inCompanion
-        }
-        return superclassNestedClassId(outer, name)
+        val inCompanion =
+            outer.companionObjectSymbol
+                ?.takeUnless { it.isGeneratedByEnumize }
+                ?.let {
+                    accepted(it.classId.createNestedClassId(name), lookup, inheritedFrom = null)
+                }
+        return inCompanion ?: superclassNestedClassId(outer, name, lookup)
     }
 
     // superclass 連鎖の探索は各 superclass の supertype 解決を経て外側クラスの static scope を再び引くため、
@@ -216,47 +233,78 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
     // 探索中のクラスを控え、再入した探索は候補なしとして打ち切る（循環継承としてコンパイラ本体が診断する構成）
     private val superclassLookupsInProgress = HashSet<ClassId>()
 
-    // superclass 連鎖を上向きに辿り、各 superclass のネスト分類子から最初に実在する候補を採る
+    // superclass 連鎖を上向きに辿り、各 superclass のネスト分類子から最初に採れた候補を返す
     // （supertype ref は raw のままでも同じ機構で解決される）
-    private fun superclassNestedClassId(symbol: FirRegularClassSymbol, name: Name): ClassId? {
+    private fun superclassNestedClassId(
+        symbol: FirRegularClassSymbol,
+        name: Name,
+        lookup: TypeRefLookup,
+    ): ClassId? {
         if (!superclassLookupsInProgress.add(symbol.classId)) return null
         try {
-            for (superSymbol in supertypeClassSymbols(symbol)) {
-                if (superSymbol.classKind == ClassKind.INTERFACE) continue
-                val nested = superSymbol.classId.createNestedClassId(name)
-                if (resolvesToClassLike(nested)) return nested
-                superclassNestedClassId(superSymbol, name)?.let {
-                    return it
+            return supertypeClassSymbols(symbol)
+                .filter { it.classKind != ClassKind.INTERFACE }
+                .firstNotNullOfOrNull { superSymbol ->
+                    val nested = superSymbol.classId.createNestedClassId(name)
+                    accepted(nested, lookup, inheritedFrom = superSymbol.classId)
+                        ?: superclassNestedClassId(superSymbol, name, lookup)
                 }
-            }
-            return null
         } finally {
             superclassLookupsInProgress.remove(symbol.classId)
         }
     }
 
     private fun importsOf(useSite: FirClassLikeSymbol<*>): List<FirImport> =
-        session.firProvider.getFirClassifierContainerFileIfAny(useSite)?.imports.orEmpty()
+        containingFileOf(useSite)?.imports.orEmpty()
+
+    private fun containingFileOf(symbol: FirClassLikeSymbol<*>): FirFile? =
+        session.firProvider.getFirClassifierContainerFileIfAny(symbol)
 
     // 明示 import（エイリアス名による束縛を含む）がその名前へ束縛する分類子。
     // 同名の関数・プロパティだけを取り込む import は分類子を束縛せず、名前は後続のスコープ段で解決される
-    private fun explicitlyImportedClassId(imports: List<FirImport>, name: Name): ClassId? =
-        imports.firstNotNullOfOrNull { import ->
+    private fun explicitlyImportedClassId(name: Name, lookup: TypeRefLookup): ClassId? =
+        lookup.imports.firstNotNullOfOrNull { import ->
             import.importedFqName
                 ?.takeIf { !import.isAllUnder && (import.aliasName ?: it.shortName()) == name }
                 ?.let(::resolvableClassId)
+                ?.let { accepted(it, lookup, inheritedFrom = null) }
         }
 
-    // star import（`import pkg.*`）経由の名前。同一パッケージのトップレベルの次に効くスコープ段であり、
-    // 最初に解決される候補のみを採る
-    private fun starImportedClassId(
-        firstName: Name,
-        imports: List<FirImport>,
-    ): ClassId? =
-        imports
+    private fun samePackageClassId(name: Name, lookup: TypeRefLookup): ClassId? =
+        ClassId(lookup.useSite.classId.packageFqName, name)
+            .takeUnless { it.asSingleFqName() in lookup.aliasedNames }
+            ?.let { accepted(it, lookup, inheritedFrom = null) }
+
+    // 既定の import のうち名前を指定するもの（JVM では Kotlin の組み込み型がこれに当たる）。
+    // star import より優先されるため、star import した分類子が同名でも、その名前はこちらを指す
+    private val defaultSimpleImports: Map<Name, List<FqName>> by lazy {
+        val provider = session.defaultImportsProvider
+        provider
+            .getDefaultImports(includeLowPriorityImports = true)
+            .filter { !it.isAllUnder && it.fqName !in provider.excludedImports }
+            .map { it.fqName }
+            .groupBy { it.shortName() }
+    }
+
+    private fun defaultSimpleImportedClassId(name: Name, lookup: TypeRefLookup): ClassId? =
+        defaultSimpleImports[name].orEmpty().firstNotNullOfOrNull { fqName ->
+            fqName
+                .takeUnless { it in lookup.aliasedNames }
+                ?.let(::resolvableClassId)
+                ?.let { accepted(it, lookup, inheritedFrom = null) }
+        }
+
+    // star import（`import pkg.*`・`import pkg.Outer.*`）経由の名前。既定の import を除けば最後に効く
+    // スコープ段であり、最初に採れた候補を返す
+    private fun starImportedClassId(name: Name, lookup: TypeRefLookup): ClassId? =
+        lookup.imports
             .filter { it.isAllUnder }
             .firstNotNullOfOrNull { import ->
-                import.importedFqName?.child(firstName)?.let(::resolvableClassId)
+                import.importedFqName
+                    ?.child(name)
+                    ?.takeUnless { it in lookup.aliasedNames }
+                    ?.let(::resolvableClassId)
+                    ?.let { accepted(it, lookup, inheritedFrom = null) }
             }
 
     // パッケージ名から書かれた参照（FQN 表記）
@@ -285,4 +333,59 @@ class EnumizeRawSupertypeTracker(private val session: FirSession) {
     }
 
     private fun resolvesToClassLike(classId: ClassId): Boolean = classLikeSymbol(classId) != null
+
+    // 参照位置から見える宣言か。宣言自身に加えて、それを囲むクラスもすべて見えている必要がある。
+    // 判定は宣言された可視性（raw な status）と宣言の位置（モジュール・ファイル・囲むクラス）だけで行い、
+    // 解決フェーズに依らず同じ答えを返す
+    private fun isVisibleFrom(
+        symbol: FirClassLikeSymbol<*>,
+        useSite: FirClassLikeSymbol<*>,
+        inheritedFrom: ClassId?,
+    ): Boolean =
+        generateSequence(symbol) { it.classId.outerClassId?.let(::classLikeSymbol) }
+            .all { isDeclarationVisibleFrom(it, useSite, inheritedFrom) }
+
+    private fun isDeclarationVisibleFrom(
+        symbol: FirClassLikeSymbol<*>,
+        useSite: FirClassLikeSymbol<*>,
+        inheritedFrom: ClassId?,
+    ): Boolean {
+        val owner = symbol.classId.outerClassId?.let(::memberVisibilityScopeOf)
+        val useSiteModule = useSite.moduleData
+        return when (val visibility = symbol.rawStatus.visibility) {
+            Visibilities.Internal ->
+                symbol.moduleData == useSiteModule ||
+                    useSiteModule.session.moduleVisibilityChecker?.isInFriendModule(symbol.fir) ==
+                        true
+            Visibilities.Private,
+            Visibilities.PrivateToThis ->
+                symbol.moduleData == useSiteModule &&
+                    if (owner == null) isDeclaredInSameFile(symbol, useSite)
+                    else isInside(useSite, owner)
+            // protected は、それを持つクラスの中と、サブクラスの中（superclass のネスト分類子として届く）から見える
+            Visibilities.Protected ->
+                owner != null && (owner == inheritedFrom || isInside(useSite, owner))
+            // public と未確定（修飾子なし = public）のほか、Java のパッケージ可視性がここへ来る
+            else ->
+                visibility.visibleFromPackage(
+                    useSite.classId.packageFqName,
+                    symbol.classId.packageFqName,
+                )
+        }
+    }
+
+    // private / protected なメンバーが見える範囲の基点。companion のメンバーは、それを持つクラスの中から見える
+    private fun memberVisibilityScopeOf(ownerId: ClassId): ClassId {
+        val isCompanion = resolveClassSymbol(ownerId)?.rawStatus?.isCompanion == true
+        return ownerId.outerClassId?.takeIf { isCompanion } ?: ownerId
+    }
+
+    private fun isDeclaredInSameFile(
+        symbol: FirClassLikeSymbol<*>,
+        useSite: FirClassLikeSymbol<*>,
+    ): Boolean = containingFileOf(symbol)?.let { it == containingFileOf(useSite) } == true
+
+    // 参照位置が owner の中（owner 自身の supertype の並びを含む）にあるか
+    private fun isInside(useSite: FirClassLikeSymbol<*>, owner: ClassId): Boolean =
+        generateSequence(useSite.classId) { it.outerClassId }.any { it == owner }
 }

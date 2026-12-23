@@ -25,6 +25,15 @@ for what each part means.
 - #125: Compiling with a Kotlin compiler that lacks the compiler-internal API this plugin relies on
   now fails with a message that names the cause and the Kotlin version in use. Previously it
   failed with an unrelated `NullPointerException` from the compiler.
+- #127: Leaves are now recognized when a declaration that cannot be used from their file shares the
+  name of the hierarchy type and comes earlier in name resolution: a `private` or otherwise
+  inaccessible class, or a class that lacks the nested type a qualified name refers to. Previously
+  such leaves failed with an "abstract member not implemented" error.
+- #127: A class is no longer treated as a leaf when the simple name of its supertype resolves to a
+  Kotlin built-in type (such as `Comparable` or `List`) instead of a same-named hierarchy type that
+  is only star-imported, or when the hierarchy type is imported under an alias and the original
+  name resolves elsewhere. Previously such a class silently received a generated companion object
+  and `asEnumish()`.
 
 ### Internal
 
