@@ -1,10 +1,11 @@
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.KotlinJvm
 
+// サービス登録（src/main/resources/META-INF/services）は手書きし、実装との一致は
+// EnumizeServiceRegistrationTest が担保する。登録を生成するコンパイラプラグインは使わない。
+// コンパイラの内部 API に依存するため、新しい Kotlin への追随がその対応を待つことになる
 plugins {
     alias(libs.plugins.kotlin.jvm)
-    // @AutoService から META-INF/services を生成する（手書きのサービス登録ファイルは置かない）
-    alias(libs.plugins.autoservice)
     alias(libs.plugins.vanniktech.maven.publish)
 }
 

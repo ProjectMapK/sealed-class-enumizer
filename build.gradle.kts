@@ -16,7 +16,6 @@ import org.gradle.plugins.signing.SigningExtension
 plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false
-    alias(libs.plugins.autoservice) apply false
     alias(libs.plugins.vanniktech.maven.publish) apply false
     alias(libs.plugins.gradle.plugin.publish) apply false
     // ルートは API ドキュメントの集約点として適用する（下の dokka 依存）

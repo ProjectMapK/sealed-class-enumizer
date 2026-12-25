@@ -1,6 +1,5 @@
 package io.github.projectmapk.sealedClassEnumizer.compiler
 
-import com.fueledbycaffeine.autoservice.AutoService
 import org.jetbrains.kotlin.compiler.plugin.AbstractCliOption
 import org.jetbrains.kotlin.compiler.plugin.CliOption
 import org.jetbrains.kotlin.compiler.plugin.CliOptionProcessingException
@@ -9,7 +8,6 @@ import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 
-@AutoService
 @OptIn(ExperimentalCompilerApi::class)
 class EnumizeCommandLineProcessor : CommandLineProcessor {
     override val pluginId: String = PLUGIN_ID

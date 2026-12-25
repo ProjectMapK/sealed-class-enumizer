@@ -1,6 +1,5 @@
 [versions]
 kotlin = "2.5.0"
-autoservice = "0.1.6"
 ktfmt = "0.29.0"
 mavenPublish = "0.37.0"
 pluginPublish = "2.2.1"
@@ -22,7 +21,6 @@ kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotl
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
-autoservice = { id = "com.fueledbycaffeine.autoservice", version.ref = "autoservice" }
 ktfmt = { id = "com.ncorti.ktfmt.gradle", version.ref = "ktfmt" }
 vanniktech-maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "mavenPublish" }
 gradle-plugin-publish = { id = "com.gradle.plugin-publish", version.ref = "pluginPublish" }
